@@ -406,7 +406,13 @@
         searchInput.title = t("Search by model name or paste a model URL","モデル名で検索するか、モデルページのURLを貼り付けます");
         const searchButton = el("button",null,t("Search","検索")); searchButton.type = "submit";
         searchButton.title = t("Search using the selected filters","選択中のフィルターで検索します");
-        const reload = button("↻",()=>search(page),"reload");
+        const reload = button("↻",()=>{
+            if (searchInput.value.trim() !== (filters.q || "")) {
+                searchForm.requestSubmit();
+            } else {
+                search(page);
+            }
+        },"reload");
         reload.title = t("Reload results","検索結果を再読み込み");
         reload.setAttribute("aria-label",reload.title);
         searchForm.append(sourceControl,searchInput,searchButton,reload);
