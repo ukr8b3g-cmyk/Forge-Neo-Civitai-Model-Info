@@ -49,7 +49,7 @@ class Folder(BaseModel):
 
 
 class ProviderPreferences(BaseModel):
-    filters: dict[str, str | list[str]] = Field(default_factory=dict, max_length=16)
+    filters: dict[str, str | list[str]] = Field(default_factory=dict)
     library: Literal['all', 'installed', 'missing'] = 'all'
 
 
@@ -181,7 +181,11 @@ def browser_router(root, token, app):
     def save_preferences(body: BrowserPreferences, request: Request):
         if not loopback_request(request):
             raise HTTPException(403, '共有サーバーでファイルを保存するには認証を設定してください。')
-        endpoint(downloads.save_preferences, body.model_dump(exclude_none=True))
+        preferences = body.model_dump(exclude_none=True) if hasattr(body, 'model_dump') else body.dict(exclude_none=True)
+        for provider in ('civitai', 'hf', 'archive', 'openmodeldb'):
+            if len(preferences.get(provider, {}).get('filters', {})) > 16:
+                raise HTTPException(422, 'At most 16 filters per provider are supported.')
+        endpoint(downloads.save_preferences, preferences)
         return {'saved': True}
 
     @router.post('/marks')

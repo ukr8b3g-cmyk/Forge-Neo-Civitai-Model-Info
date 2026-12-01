@@ -270,8 +270,9 @@ def routes(demo, app):
                 raise HTTPException(401)
         elif getattr(app, 'auth', None) is not None:
             cookies = request.cookies
-            session = cookies.get(f'access-token-{app.cookie_id}') or cookies.get(f'access-token-unsecure-{app.cookie_id}')
-            if session not in app.tokens:
+            suffix = f'-{app.cookie_id}' if hasattr(app, 'cookie_id') else ''
+            session = cookies.get(f'access-token{suffix}') or cookies.get(f'access-token-unsecure{suffix}')
+            if not session or session not in app.tokens:
                 raise HTTPException(401)
         if request.method == 'POST':
             origin = request.headers.get('origin')

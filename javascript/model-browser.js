@@ -5,6 +5,17 @@
     let thumbnailRevision = "";
     const language = () => window.fmgLocale.japanese();
     const t = (en, ja) => language() ? ja : en;
+    function tabButton(surface, name) {
+        const id = "tab_" + name;
+        const button = surface.getElementById(id + "-button");
+        if (button) return button;
+        // Gradio 3 renders its top-level tab buttons in panel order, without IDs.
+        const tabs = surface.getElementById("tabs");
+        if (!tabs) return null;
+        const panels = [...tabs.querySelectorAll(":scope > .tabitem")];
+        const index = panels.indexOf(surface.getElementById(id));
+        return tabs.querySelectorAll(":scope > .tab-nav > button")[index] || null;
+    }
     const categories = ["Character", "Style", "Concept", "Clothing", "Base Model", "Background", "Tool", "Poses", "Assets", "Vehicle", "Buildings", "Objects", "Animal", "Action", "Celebrity"];
     const typeNames = {LORA: "LoRA", TextualInversion: "Embedding", LoCon: "LyCORIS", MotionModule: "Motion", Upscaler: "Upscaler", AestheticGradient: "Aesthetic Gradient", Controlnet: "ControlNet", TextEncoder: "Text Encoder", CLIPVision: "CLIP Vision", VisionLanguage: "VLM", ComfyWorkflows: "ComfyUI Workflows", VAE: "VAE", UNet: "UNet"};
     const sources = {civitai: "Civitai", hf: "Hugging Face", archive: "CivArchive", openmodeldb: "OpenModelDB"};
@@ -278,7 +289,7 @@
                 const actions = el("div","recipe-actions");
                 for (const tab of ["txt2img","img2img"]) {
                     actions.append(button(t("Send to " + tab,tab + "へ送る"), () => {
-                        const app = gradioApp(), target = app.getElementById("tab_" + tab + "-button");
+                        const app = gradioApp(), target = tabButton(app, tab);
                         const pairs = [["prompt",recipe.prompt],["neg_prompt",recipe.negativePrompt]]
                             .filter(([,value])=>value).map(([key,value])=>[app.querySelector("#"+tab+"_"+key+" textarea"),value]);
                         if (!target || pairs.some(([field])=>!field)) {
@@ -1753,12 +1764,11 @@
     }
     function setup() {
         const surface=typeof gradioApp==="function"?gradioApp():document;
-        const tabId = "tab_fmg_model_browser-button";
-        const tab = surface.getElementById(tabId);
+        const tab = tabButton(surface, "fmg_model_browser");
         if (tab) tab.textContent = t("Model Browser","モデルブラウザ");
         surface.addEventListener("click", event => {
             if (event.target.closest?.("[data-fmg-launch]")) {
-                const target = surface.getElementById(tabId);
+                const target = tabButton(surface, "fmg_model_browser");
                 target?.click();
                 target?.focus();
             }

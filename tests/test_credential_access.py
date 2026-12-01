@@ -32,6 +32,11 @@ class CredentialAccessTests(unittest.IsolatedAsyncioTestCase):
                                              headers={'X-Forge-Model-Gallery': '1'})
 
                 async with client('127.0.0.1') as local, client('192.0.2.1') as remote:
+                    preferences = '/forge-model-gallery/browser/preferences'
+                    filters = {'q': 'a search term longer than sixteen characters', 'types': ['LORA']}
+                    self.assertEqual((await local.post(preferences, json={'civitai': {'filters': filters}})).status_code, 200)
+                    too_many = {str(i): 'x' for i in range(17)}
+                    self.assertEqual((await local.post(preferences, json={'civitai': {'filters': too_many}})).status_code, 422)
                     self.assertEqual((await local.get(endpoint)).json(), {'configured': False, 'canEdit': True})
                     self.assertEqual((await local.post(endpoint, json={'value': 'fixture'})).status_code, 200)
                     self.assertEqual((await remote.get(endpoint)).json(), {'configured': True, 'canEdit': False})
@@ -40,6 +45,8 @@ class CredentialAccessTests(unittest.IsolatedAsyncioTestCase):
                     self.assertEqual(gallery['token'](), 'fixture')
 
                     app.auth, app.tokens, app.cookie_id = {'user': 'fixture'}, {'session': 'user'}, 'test'
+                    self.assertEqual((await remote.get(endpoint)).status_code, 401)
+                    remote.cookies.set('access-token', 'session')
                     self.assertEqual((await remote.get(endpoint)).status_code, 401)
                     remote.cookies.set('access-token-test', 'session')
                     self.assertTrue((await remote.get(endpoint)).json()['canEdit'])
@@ -52,3 +59,8 @@ class CredentialAccessTests(unittest.IsolatedAsyncioTestCase):
                     options.freeze_settings = False
                     self.assertEqual((await remote.post(endpoint, json={'value': ''})).status_code, 200)
                     self.assertFalse(gallery['token']())
+                    del app.cookie_id
+                    remote.cookies.clear()
+                    self.assertEqual((await remote.get(endpoint)).status_code, 401)
+                    remote.cookies.set('access-token-unsecure', 'session')
+                    self.assertEqual((await remote.get(endpoint)).status_code, 200)

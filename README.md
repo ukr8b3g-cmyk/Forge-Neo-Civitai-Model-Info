@@ -1,18 +1,18 @@
 [日本語の説明へ](#japanese)
 
-# Civitai Model Info for Forge Neo
+# Civitai Model Info 0.9 for Forge Neo and reForge
 
 ![Model Browser with LoRA and MOSS Image filters applied](docs/images/model-browser.webp)
 
-Browse models, download a specific version, and reuse prompts from example images inside Forge Neo. The **Model Browser** tab searches online catalogs. The **Model info** button on your local model cards opens the files and examples already on your PC.
+Browse models, download a specific version, and reuse prompts from example images inside Forge Neo or reForge. The **Model Browser** tab searches online catalogs. The **Model info** button on your local model cards opens the files and examples already on your PC.
 
 **A Civitai API key is strongly recommended.** You can browse public models without one. Adding a key enables your Civitai account’s download history and lets Forge authenticate downloads that require sign-in. Access still depends on the permissions of your Civitai account.
 
 ## Install
 
-1. In Forge Neo, open **Extensions → Install from URL**.
+1. In Forge Neo or reForge, open **Extensions → Install from URL**.
 2. Paste `https://github.com/ukr8b3g-cmyk/Forge-Neo-Civitai-Model-Info` into **GitHub Repository URL** and select **Install**.
-3. Restart Forge Neo and open **Model Browser** in the top tab bar.
+3. Restart the WebUI and open **Model Browser** in the top tab bar.
 
 For the interface language, open **Settings → Civitai Model Info → Language / 言語**. **Auto** uses Japanese when Forge is set to Japanese and English otherwise. You can also choose **English** or **日本語** directly, apply the setting, and reload the UI.
 
@@ -64,15 +64,15 @@ For a whole folder, open **Model Browser → Options → Bulk fetch**, choose th
 
 ![モデルブラウザでLoRAとMOSS Imageを絞り込んだ一覧](docs/images/model-browser.webp)
 
-**Civitai Model Info** は、Forge Neoでモデルを探し、バージョンを選んでダウンロードし、作例のプロンプトを再利用できる拡張機能です。オンラインのモデルは上部の「モデルブラウザ」から、PCにあるモデルは各カードの「モデル詳細」から開きます。
+**Civitai Model Info** （0.9）は、Forge NeoとreForgeでモデルを探し、バージョンを選んでダウンロードし、作例のプロンプトを再利用できる拡張機能です。オンラインのモデルは上部の「モデルブラウザ」から、PCにあるモデルは各カードの「モデル詳細」から開きます。
 
 **Civitai APIキーの登録を強くおすすめします。** 公開モデルの検索はキーなしでも使えます。キーを登録すると、Civitaiアカウントのダウンロード履歴を表示でき、ログインが必要なモデルもアカウントの権限の範囲でダウンロードできます。
 
 ### インストール
 
-1. Forge Neoの **Extensions → Install from URL** を開きます。
+1. Forge NeoまたはreForgeの **Extensions → Install from URL** を開きます。
 2. **GitHub Repository URL** に `https://github.com/ukr8b3g-cmyk/Forge-Neo-Civitai-Model-Info` を貼り付け、**Install** を押します。
-3. Forge Neoを再起動し、画面上部の「モデルブラウザ」を開きます。
+3. WebUIを再起動し、画面上部の「モデルブラウザ」を開きます。
 
 表示言語は **Settings → Civitai Model Info → Language / 言語** で変更できます。初期値の「Auto」では、Forgeが日本語設定なら日本語、それ以外なら英語で表示します。「English」「日本語」を直接選ぶこともできます。変更後は設定を適用し、UIを再読み込みしてください。
 
