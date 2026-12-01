@@ -345,7 +345,7 @@
         let pageSize = pageSizes[0];
         try {const saved=Number(localStorage.getItem("fmg.browser.pageSize"));if(validCount(saved))pageSize=saved;} catch {}
         let searchSerial = 0, detailSerial = 0, destSerial = 0, searching = false, starting = false;
-        let jobs = [], jobPolling = false, pollTimer = 0, panel = "", trigger = null;
+        let jobs = [], jobPolling = false, pollRequested = false, pollTimer = 0, panel = "", trigger = null;
         const sessionPreferences = new Map();
         const marks = new Map(), markViews = new Map();
         const confirmedMarks = new Map(), pendingMarks = new Map();
@@ -1672,10 +1672,17 @@
         }
         async function poll() {
             clearTimeout(pollTimer);
-            if(jobPolling || !node.isConnected)return;
+            if(!node.isConnected)return;
+            if(jobPolling){
+                pollRequested=true;
+                return;
+            }
             jobPolling=true;
+            pollRequested=false;
             try {
                 const data=await api("jobs",{includeSaved:panel==="jobs" && historyMode==="local"});
+                // A newer request can follow a download accepted after this snapshot was taken.
+                if(pollRequested || !node.isConnected)return;
                 const previous=new Map(jobs.map(j=>[j.id,j.status]));
                 const next=data.items||[];
                 const changed=JSON.stringify(next)!==JSON.stringify(jobs);
@@ -1687,11 +1694,16 @@
                 if(panel==="jobs" && historyMode==="local" && changed)drawJobs();
                 else if(panel==="detail" && !side.querySelector(".fmb-folder-picker[open]") && !side.contains(document.activeElement?.closest("select")))updateFileActions();
             } catch(err) {
-                const note=side.querySelector(".fmb-job-note");if(note)status(note,err.message);
+                if(!pollRequested){
+                    const note=side.querySelector(".fmb-job-note");if(note)status(note,err.message);
+                }
             } finally {
                 jobPolling=false;
                 const active=jobs.some(j=>["queued","downloading","saving_assets"].includes(j.status));
-                if(node.isConnected && (active || (panel==="jobs" && historyMode==="local")))pollTimer=setTimeout(poll,active?1800:15000);
+                if(node.isConnected){
+                    if(pollRequested)poll();
+                    else if(active || (panel==="jobs" && historyMode==="local"))pollTimer=setTimeout(poll,active?1800:15000);
+                }
             }
         }
         function restoreSharedPreferences(values) {
