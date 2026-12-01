@@ -44,7 +44,7 @@ The image above shows **Generation data** and **Model information** expanded. Bo
 
 ### Reopen a download
 
-Open **Downloads → Civitai account** from Forge on the same PC. Each entry includes the download date when Civitai supplies it. Click the model name to reopen the recorded version if it is still available. An entry can remain in account history after its file is deleted. The local status tells you whether the file is present, missing from the configured model folders, or still unverified. **Downloads → This PC** shows transfers made through this extension.
+Open **Downloads → Civitai account** from Forge on the same PC. Each entry includes the download date when Civitai supplies it. Click the model name to reopen the recorded version if it is still available. An entry can remain in account history after its file is deleted. The local status tells you whether the file is present, missing from the configured model folders, or still unverified. **Downloads → This PC** shows recent transfers and local files the browser has matched to a model version.
 
 ## Manage local models and examples
 
@@ -60,7 +60,9 @@ For a whole folder, open **Model Browser → Options → Bulk fetch**, choose th
 
 ## 日本語
 
-**Civitai Model Info** は、Forge Neoでモデルを探し、バージョンを選んでダウンロードし、作例のプロンプトを再利用できる拡張機能です。オンラインのモデルは上部の「モデルブラウザ」から、PCにあるモデルは各カードの「モデル詳細」から開きます。[モデルブラウザの画面](docs/images/model-browser.webp)
+![モデルブラウザでLoRAとMOSS Imageを絞り込んだ一覧](docs/images/model-browser.webp)
+
+**Civitai Model Info** は、Forge Neoでモデルを探し、バージョンを選んでダウンロードし、作例のプロンプトを再利用できる拡張機能です。オンラインのモデルは上部の「モデルブラウザ」から、PCにあるモデルは各カードの「モデル詳細」から開きます。
 
 **Civitai APIキーの登録を強くおすすめします。** 公開モデルの検索はキーなしでも使えます。キーを登録すると、Civitaiアカウントのダウンロード履歴を表示でき、ログインが必要なモデルもアカウントの権限の範囲でダウンロードできます。
 
@@ -76,7 +78,9 @@ For a whole folder, open **Model Browser → Options → Bulk fetch**, choose th
 
 1. Civitaiにログインし、アカウント設定でAPIキーを発行します。[Civitaiのアカウント設定](https://civitai.com/user/account)
 2. Forgeで **モデルブラウザ → オプション** を開き、「Civitai APIキー」に貼り付けて「保存」を押します。
-3. 「登録済み」が表示されたら、オンライン検索とローカルモデルの作例取得で同じキーを使えます。「変更」から差し替えや登録解除ができます。[キーの入力画面](docs/images/api-key.webp)
+3. 「登録済み」が表示されたら、オンライン検索とローカルモデルの作例取得で同じキーを使えます。「変更」から差し替えや登録解除ができます。
+
+![Civitai APIキーの入力欄と保存ボタン](docs/images/api-key.webp)
 
 キーはForgeを動かすPCのユーザー用アプリデータに、導入環境ごとのファイルとして保存されます。画面には登録状態が表示されます。変更するときは、そのPCでForgeを開くか、認証を設定したForgeサーバーにログインしてください。サーバーの設定が固定されている場合は読み取り専用になります。
 
@@ -84,20 +88,28 @@ For a whole folder, open **Model Browser → Options → Bulk fetch**, choose th
 
 取得元は **Civitai、Hugging Face、CivArchive、OpenModelDB** から選べます。CivArchiveはアーカイブされたモデルの検索、OpenModelDBはアップスケーラーの検索に使います。Civitaiはモデル名でもURLでも検索できます。`modelVersionId` を含むURLなら、そのバージョンを開けます。
 
-「フィルター」でモデルタイプやファイル形式を選び、使いたいベースモデルを検索して「フィルターを適用」を押します。適用した条件はパネルを閉じても一覧の上部に表示され、取得元ごとに記憶されます。掲載例は「LoRA」と「MOSS Image」を選んだ状態です。使える条件は取得元によって異なります。公開日の範囲など、一部の条件ではCivitaiの検索ページを開けます。[フィルター画面](docs/images/search-filters.webp)
+「フィルター」でモデルタイプやファイル形式を選び、使いたいベースモデルを検索して「フィルターを適用」を押します。適用した条件はパネルを閉じても一覧の上部に表示され、取得元ごとに記憶されます。掲載例は「LoRA」と「MOSS Image」を選んだ状態です。使える条件は取得元によって異なります。公開日の範囲など、一部の条件ではCivitaiの検索ページを開けます。
+
+![モデルタイプとベースモデルのフィルター](docs/images/search-filters.webp)
 
 一覧は初期状態で16件ずつ表示します。「表示件数」は直接入力または候補から変更できます。サムネイルの大きさはスライダーで調整できます。カードの星でお気に入りに登録し、隣のボタンで色を付けられます。
 
-カードをクリックし、**バージョン・ファイル・保存先**を選んで「ダウンロード」を押します。同じPCからForgeを開いている場合は「別のフォルダー・新規フォルダー」も使えます。進み具合はプログレスバーで確認できます。上部の矢印で、一覧の前後のモデルに移動します。[モデル詳細とダウンロードの画面](docs/images/model-detail.webp)
+カードをクリックし、**バージョン・ファイル・保存先**を選んで「ダウンロード」を押します。同じPCからForgeを開いている場合は「別のフォルダー・新規フォルダー」も使えます。進み具合はプログレスバーで確認できます。上部の矢印で、一覧の前後のモデルに移動します。
+
+![バージョン、ファイル、保存先を選ぶモデル詳細画面](docs/images/model-detail.webp)
 
 「生成データ」と「モデル情報」は初期状態では閉じています。見たい作例を選んで「生成データ」を開くと、その画像に記録されたプロンプトや設定を確認できます。プロンプト、ネガティブプロンプト、トリガーワード、シードなどは個別にコピーできます。「txt2imgへ送る」「img2imgへ送る」でプロンプト欄に転送できます。メイン画像をクリックすると画面内に収まる大きさで拡大され、矢印で次の作例に進めます。
 
 ### ダウンロード履歴から開き直す
 
-Forgeを動かしているPCで **ダウンロード履歴 → Civitaiアカウント** を開きます。履歴には、Civitaiが記録したダウンロード日時が表示されます。モデル名をクリックすると、そのときにダウンロードしたバージョンの詳細を開けます。配布を終了したバージョンは開けない場合があります。手元のファイルを削除してもアカウントの履歴は残ることがあります。「このPCに保存済み」「保存先に該当ファイルなし」「このPCのファイルは未照合」で現在の状態を確認できます。「このPC」には、この拡張を使ったダウンロードが表示されます。
+Forgeを動かしているPCで **ダウンロード履歴 → Civitaiアカウント** を開きます。履歴には、Civitaiが記録したダウンロード日時が表示されます。モデル名をクリックすると、そのときにダウンロードしたバージョンの詳細を開けます。配布を終了したバージョンは開けない場合があります。手元のファイルを削除してもアカウントの履歴は残ることがあります。「このPCに保存済み」「保存先に該当ファイルなし」「このPCのファイルは未照合」で現在の状態を確認できます。「このPC」には、最近のダウンロードと、このブラウザで配布版との一致を確認したローカルファイルが表示されます。
 
 ### PCにあるモデルと作例を管理する
 
-**txt2img** または **img2img** で、チェックポイント、LoRA、Textual Inversionのカードにある「モデル詳細」アイコンを開きます。「作例を更新」で配布元の作例を取得できます。Civitai・Hugging FaceのURLを指定する、手元の画像をドロップして追加する、作例から表紙を選ぶ、といった操作もできます。[ローカルモデルの詳細画面](docs/images/local-gallery.webp)
+**txt2img** または **img2img** で、チェックポイント、LoRA、Textual Inversionのカードにある「モデル詳細」アイコンを開きます。「作例を更新」で配布元の作例を取得できます。Civitai・Hugging FaceのURLを指定する、手元の画像をドロップして追加する、作例から表紙を選ぶ、といった操作もできます。
 
-フォルダ単位で作例を取得するには、**モデルブラウザ → オプション → 一括取得** でモデルの種類とフォルダを選び、「表紙と作例を取得」を押します。ブラウザのサムネイルはWebP品質80でキャッシュされます。「サムネイルをすべて削除」で消去する対象は、このブラウザのキャッシュです。一覧のプレビューが占めるディスク容量を空けたいときに使えます。[一括取得とキャッシュ削除の画面](docs/images/browser-options.webp)
+![ローカルモデルの表紙、保存先、作例一覧](docs/images/local-gallery.webp)
+
+フォルダ単位で作例を取得するには、**モデルブラウザ → オプション → 一括取得** でモデルの種類とフォルダを選び、「表紙と作例を取得」を押します。ブラウザのサムネイルはWebP品質80でキャッシュされます。「サムネイルをすべて削除」で消去する対象は、このブラウザのキャッシュです。一覧のプレビューが占めるディスク容量を空けたいときに使えます。
+
+![一括取得とサムネイルキャッシュ削除の設定](docs/images/browser-options.webp)
