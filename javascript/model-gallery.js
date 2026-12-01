@@ -289,6 +289,8 @@
                 p.src = src; p.alt = t("Current cover","現在の表紙"); if (p.tagName === "VIDEO") p.controls = true;
                 gallery.append(p.tagName === "IMG" ? zoomButton(c,p) : p);
             } else gallery.append(el("div", t("No cover yet","表紙はまだありません"), "fmg-empty"));
+            if (data.coverExample && Object.keys(data.coverExample).length)
+                drawGeneration(c,gallery,data.coverExample,t("Downloaded example data","ダウンロードした作例の生成データ"));
             return;
         }
         const pic = el("img", null, "fmg-main-image");
@@ -313,7 +315,10 @@
         });
         gallery.append(zoomButton(c,pic),actions);
         if (data.images.length>1) gallery.append(strip);
-        const generation = group(t("Generation data","生成データ"));
+        drawGeneration(c,gallery,row.example,t("Generation data","生成データ"));
+    }
+    function drawGeneration(c,gallery,example,label) {
+        const generation = group(label);
         generation.className = "fmb-detail-group";
         generation.open = c.generationGroup?.open ?? false;
         c.generationGroup = generation;
@@ -321,7 +326,7 @@
         heading.className = "fmb-recipe-heading";
         const slot = el("div",null,"fmb-generation-slot");
         generation.append(slot);
-        c.controls.addExample(slot,heading,row.example);
+        c.controls.addExample(slot,heading,example);
         gallery.append(generation);
     }
     async function fileAction(c, action) {
@@ -416,9 +421,12 @@
         }
         head.append(modelArrow(-1),titles);
         const hf = r.provider === "hf";
-        if ((hf && r.hf) || (r.modelId && r.id)) {
+        const sourceName = {hf:"Hugging Face",archive:"CivArchive",openmodeldb:"OpenModelDB"}[r.provider] || "Civitai";
+        if ((hf && r.hf) || ((!r.provider || r.provider==="civitai") && r.modelId && r.id)) {
             const url = hf ? "https://huggingface.co/"+r.hf.repo+(r.hf.revision ? "/tree/"+encodeURIComponent(r.hf.revision) : "") : "https://civitai.com/models/"+r.modelId+"?modelVersionId="+r.id;
-            head.append(c.controls.sourceLink(url,hf ? "Hugging Face" : "Civitai"));
+            head.append(c.controls.sourceLink(url,sourceName));
+        } else if (["archive","openmodeldb"].includes(r.provider) && /^https:\/\//i.test(r.url)) {
+            head.append(c.controls.sourceLink(r.url,sourceName));
         }
         head.append(modelArrow(1),c.controls.closeButton(() => dialog.close()));
         const status = el("div", c.message || (d ? "" : t("Loading…","読み込み中…")),"fmg-status");
@@ -447,12 +455,13 @@
         addField(info,t("Activation text","有効化テキスト"),d.activation,true);
         const descriptions = group(t("Model description","モデル説明"));
         addField(descriptions,t("Local description","ローカルの説明"),d.localDescription);
-        if (r.modelDescription !== d.localDescription) addField(descriptions,hf ? "Hugging Face" : "Civitai",r.modelDescription);
+        if (r.modelDescription !== d.localDescription) addField(descriptions,sourceName,r.modelDescription);
         if (r.description !== r.modelDescription && r.description !== d.localDescription) addField(descriptions,t("Version description","バージョンの説明"),r.description);
         if (descriptions.childElementCount > 1) info.append(descriptions);
         addField(info,t("Notes","メモ"),d.notes);
         const more = group(t("File details","詳細情報"));
         addField(more,d.sha256 ? "SHA-256" : t("File hash","ファイルハッシュ"),d.sha256 || d.shortHash,true);
+        addField(more,t("Author","作者"),r.author);
         addField(more,t("Model ID","モデルID"),r.modelId); addField(more,t("Version ID","バージョンID"),r.id);
         if (more.childElementCount > 1) info.append(more);
         const manual = group(t("Civitai / Hugging Face URL","Civitai・Hugging FaceのURL指定"));

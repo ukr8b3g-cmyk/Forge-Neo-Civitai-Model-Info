@@ -40,6 +40,8 @@ Click a card, choose the **Version**, **File**, and **Destination**, then select
 
 ![Version, file, destination, and download button alongside the selected example](docs/images/model-detail.webp)
 
+The browser saves the weights and a matching `.metadata.json` file in the destination folder. The JSON includes the selected version, trigger words, SHA-256 hash, and any generation data published with the cover example. When the version has a cover, it is saved as `.preview.webp` at WebP quality 80. Existing covers and metadata are preserved. Open **Model info** on the local card to view the saved details.
+
 The image above shows **Generation data** and **Model information** expanded. Both start collapsed. Select an example to see the prompt and settings shared with that image. Copy the prompt, negative prompt, trigger words, or an individual value such as the seed. **Send to txt2img** and **Send to img2img** fill the prompt fields. Click the main image to fit it to the window and use the arrows to browse examples.
 
 ### Reopen a download
@@ -97,6 +99,8 @@ For a whole folder, open **Model Browser → Options → Bulk fetch**, choose th
 カードをクリックし、**バージョン・ファイル・保存先**を選んで「ダウンロード」を押します。同じPCからForgeを開いている場合は「別のフォルダー・新規フォルダー」も使えます。進み具合はプログレスバーで確認できます。上部の矢印で、一覧の前後のモデルに移動します。
 
 ![バージョン、ファイル、保存先を選ぶモデル詳細画面](docs/images/model-detail.webp)
+
+保存先にはモデル本体と同じ名前の `.metadata.json` が作成されます。選んだバージョン、トリガーワード、SHA-256、表紙の作例に公開されている生成データが入ります。表紙がある場合は `.preview.webp`（WebP品質80）も保存します。既存の表紙やメタデータは保持されます。保存した情報は、ローカルのモデルカードから「モデル詳細」を開いて確認できます。
 
 「生成データ」と「モデル情報」は初期状態では閉じています。見たい作例を選んで「生成データ」を開くと、その画像に記録されたプロンプトや設定を確認できます。プロンプト、ネガティブプロンプト、トリガーワード、シードなどは個別にコピーできます。「txt2imgへ送る」「img2imgへ送る」でプロンプト欄に転送できます。メイン画像をクリックすると画面内に収まる大きさで拡大され、矢印で次の作例に進めます。
 

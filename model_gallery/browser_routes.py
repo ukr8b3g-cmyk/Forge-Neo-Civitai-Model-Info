@@ -16,7 +16,8 @@ from ipaddress import ip_address
 
 from modules import shared, ui_extra_networks
 from modules.paths_internal import models_path
-from . import browser_catalogs, browser_providers, civitai, huggingface
+from . import browser_catalogs, browser_providers, civitai
+from .browser_assets import fetch_preview
 from .browser_downloads import DownloadManager
 from .storage import atomic_write
 
@@ -253,14 +254,6 @@ def browser_router(root, token, app):
         results = downloads.account_local_states(items[offset:offset + page_size], refresh=refresh)
         response.headers['Cache-Control'] = 'no-store'
         return {'items':results,'total':len(items),'pageSize':page_size}
-
-    def fetch_preview(url, max_edge):
-        if len(url) > 8192:
-            raise civitai.GalleryError('画像URLが長すぎます。')
-        def allowed(host):
-            return host in civitai.IMAGE_HOSTS or huggingface.allowed_host(host) or host in browser_catalogs.IMAGE_HOSTS
-        with httpx.Client(timeout=httpx.Timeout(20, connect=8)) as client:
-            return civitai.fetch_image(client, url, civitai.WEBP_QUALITY, allowed, max_edge=max_edge)
 
     def thumb(url):
         nonlocal cleaned_at

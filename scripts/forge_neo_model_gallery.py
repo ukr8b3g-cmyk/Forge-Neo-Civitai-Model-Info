@@ -19,7 +19,7 @@ from pydantic import BaseModel, Field
 from modules import hashes, script_callbacks, shared, ui_extra_networks
 from modules.options import OptionHTML
 from modules.paths_internal import data_path
-from model_gallery import civitai, file_actions, huggingface
+from model_gallery import browser_assets, civitai, file_actions, huggingface
 from model_gallery.storage import asset, atomic_write, cover_path, identity, read_state, signature, write_state
 
 
@@ -138,13 +138,14 @@ def detail(page, item, model, folder):
     stamp = signature(model)
     state = read_state(folder, stamp)
     user = item.get('user_metadata') or {}
-    remote = state.get('remote') or {}
+    portable = browser_assets.read_info(model) if not state.get('remote') else {}
+    remote = state.get('remote') or portable.get('remote') or {}
     return {'name': item['name'], 'file': model.name, 'folder': str(model.parent), 'size': stamp[0],
             'selected': file_actions.digest(file_actions.version(model)) if page.name in {'checkpoints', 'lora'} else None,
-            'type': page.title, 'sha256': state.get('sha256') or '', 'shortHash': item.get('shorthash') or '',
+            'type': page.title, 'sha256': state.get('sha256') or portable.get('sha256') or '', 'shortHash': item.get('shorthash') or '',
             'localDescription': civitai.plain_text(item.get('description') or user.get('description')),
             'notes': user.get('notes') or '', 'activation': user.get('activation text') or '',
-            'remote': remote, 'images': state.get('images', []),
+            'remote': remote, 'images': state.get('images', []), 'coverExample': portable.get('example'),
             'cover': cover_status(model, state),
             'preview': item.get('preview'), 'skipped': state.get('skipped', 0), 'remoteCount': state.get('remoteCount')}
 
@@ -205,6 +206,11 @@ def fetch_civitai(card, page, item, model, folder, old, limit, quality):
 def sync_card(card, page, item, model, folder):
     stamp = signature(model)
     old = read_state(folder, stamp)
+    if not old.get('remote'):
+        portable = browser_assets.read_info(model)
+        remote = portable.get('remote') or {}
+        if remote.get('provider') in ('hf', 'civitai'):
+            old = dict(old, remote=remote, sha256=portable.get('sha256'))
     limit = max(1, min(100, int(shared.opts.fmg_limit)))
     quality = civitai.WEBP_QUALITY
     saved = old.get('remote') or {}

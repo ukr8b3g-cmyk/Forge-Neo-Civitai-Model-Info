@@ -21,6 +21,7 @@
     };
     const localLabels = {all: ["All", "すべて"], installed: ["Downloaded", "ダウンロード済み"], missing: ["Not downloaded", "未ダウンロード"]};
     const jobLabels = {
+        saving_assets: ["Saving model info and cover", "モデル情報と表紙を保存中"],
         queued: ["Queued", "待機中"], downloading: ["Downloading", "ダウンロード中"], completed: ["Downloaded", "ダウンロード済み"],
         cancelled: ["Cancelled", "キャンセル済み"], failed: ["Failed", "失敗"]
     };
@@ -1386,7 +1387,7 @@
             return ()=>{previewPage=Math.floor(previewIndex/pageSize);render();};
         }
         function activeJobForFile() {
-            return jobs.find(j=>matchesDetailJob(j) && ["queued","downloading"].includes(j.status));
+            return jobs.find(j=>matchesDetailJob(j) && ["queued","downloading","saving_assets"].includes(j.status));
         }
         function sameModelId(provider,a,b) {
             return provider==="archive" ? String(a).split("/")[0]===String(b).split("/")[0] : String(a)===String(b);
@@ -1398,13 +1399,22 @@
             return matchesJobModel(job,chosen,detailSource()) && String(job.versionId)===String(currentVersion?.id) &&
                 String(job.fileId)===String(currentFile?.id);
         }
+        function showAssetWarnings(node,job) {
+            const messages={
+                metadata:t("Model info could not be added.","モデル情報を追加できませんでした。"),
+                image:t("The cover could not be saved.","表紙画像を保存できませんでした。"),
+                no_image:t("This version has no cover image.","このバージョンには表紙画像がありません。"),
+                incomplete:t("Model info or cover could not be saved.","モデル情報または表紙を保存できませんでした。")
+            };
+            for(const key of job.assetWarnings || []) if(messages[key]) node.append(el("span","muted",messages[key]));
+        }
         function drawTransfer() {
             const slot=side.querySelector(".fmb-transfer");
             if(!slot)return;
             slot.replaceChildren();
             const job=jobs.find(matchesDetailJob);
             if(!job)return;
-            const active=["queued","downloading"].includes(job.status);
+            const active=["queued","downloading","saving_assets"].includes(job.status);
             const bar=el("progress"), received=Math.max(0,job.received||0),total=job.total||0;
             bar.setAttribute("aria-label",t("Download progress","ダウンロードの進捗"));
             let label=t(...(jobLabels[job.status]||[job.status,job.status]));
@@ -1414,6 +1424,7 @@
             }
             if(active || job.status==="completed")slot.append(bar);
             slot.append(el("span",null,[label,jobProgress(job)].filter(Boolean).join(" · ")));
+            showAssetWarnings(slot,job);
             if(job.error)slot.append(el("span","error",window.fmgLocale.message(job.error)));
             appendCredentialAction(slot,job.errorProvider ?? job.source,job.errorStatus);
         }
@@ -1626,10 +1637,11 @@
                     const bar=el("progress");bar.setAttribute("aria-label",t("Download progress","ダウンロードの進行状況"));
                     if(job.total>0){bar.max=job.total;bar.value=job.received || 0;}row.append(bar);
                 }
+                showAssetWarnings(row,job);
                 if(job.error)row.append(el("p","error",window.fmgLocale.message(job.error)));
                 appendCredentialAction(row,job.errorProvider ?? job.source,job.errorStatus);
-                const active=["queued","downloading"].includes(job.status);
-                if(active || ["failed","cancelled"].includes(job.status)){
+                const active=["queued","downloading","saving_assets"].includes(job.status);
+                if((active && job.status!=="saving_assets") || ["failed","cancelled"].includes(job.status)){
                     const action=active?"cancel":"retry";
                     const cmd=button(active?t("Cancel","キャンセル"):t("Retry","再試行"),async()=>{cmd.disabled=true;await jobAction(job,action);cmd.disabled=false;});
                     cmd.dataset.action=action+"-"+job.id;row.append(cmd);
@@ -1664,7 +1676,7 @@
                 for(const job of next)if(job.status==="completed" && previous.has(job.id) && previous.get(job.id)!=="completed")applyCompleted(job);
                 jobs=next;
                 if(panel==="detail")drawTransfer();
-                const running=jobs.filter(j=>["queued","downloading"].includes(j.status)).length;
+                const running=jobs.filter(j=>["queued","downloading","saving_assets"].includes(j.status)).length;
                 queueButton.textContent=t("Downloads","ダウンロード履歴")+(running?" ("+running+")":"");
                 if(panel==="jobs" && historyMode==="local" && changed)drawJobs();
                 else if(panel==="detail" && !side.querySelector(".fmb-folder-picker[open]") && !side.contains(document.activeElement?.closest("select")))updateFileActions();
@@ -1672,7 +1684,7 @@
                 const note=side.querySelector(".fmb-job-note");if(note)status(note,err.message);
             } finally {
                 jobPolling=false;
-                const active=jobs.some(j=>["queued","downloading"].includes(j.status));
+                const active=jobs.some(j=>["queued","downloading","saving_assets"].includes(j.status));
                 if(node.isConnected && (active || (panel==="jobs" && historyMode==="local")))pollTimer=setTimeout(poll,active?1800:15000);
             }
         }

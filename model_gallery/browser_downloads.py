@@ -19,7 +19,7 @@ from urllib.parse import urljoin, urlsplit
 
 import httpx
 
-from . import civitai, file_actions
+from . import browser_assets, civitai, file_actions
 from .storage import identity, read_state
 
 
@@ -29,7 +29,7 @@ ORACLE_HOST = 'objectstorage.us-phoenix-1.oraclecloud.com'
 ORACLE_PREFIX = '/n/ax6ygfvpvzka/b/open-modeldb-files/o/'
 HF_HOSTS = {'huggingface.co', 'www.huggingface.co', 'hf.co'}
 CIVITAI_HOSTS = {'civitai.com', 'www.civitai.com', 'civitai.red', 'civitai.green'}
-ACTIVE = {'queued', 'downloading'}
+ACTIVE = {'queued', 'downloading', 'saving_assets'}
 
 
 def valid_weight_name(value):
@@ -599,17 +599,11 @@ class DownloadManager:
         model_id, version_id, file_id = map(str, (modelId, versionId, fileId))
         token = self.token_callback() if source == 'civitai' else ''
         # A changed HEAD must never substitute a different HF revision for the selected weights.
-        model = (self.detail_callback(source, model_id, token, version_id) if source == 'hf'
+        model = (self.detail_callback(source, model_id, token, version_id) if source in ('hf', 'civitai')
                  else self.detail_callback(source, model_id, token))
         if str(model.get('id')) != model_id:
             raise civitai.GalleryError('モデル情報が変更されました。詳細を開き直してください。', 409)
         version = next((v for v in model.get('versions', ()) if str(v.get('id')) == version_id), None)
-        if source == 'civitai' and version and not any(str(f.get('id')) == file_id for f in version.get('files', ())):
-            # Civitai can omit detailed file variants from the model-level result.
-            model = self.detail_callback(source, model_id, token, version_id)
-            if str(model.get('id')) != model_id:
-                raise civitai.GalleryError('モデルが変更されました。詳細を開き直してください。', 409)
-            version = next((v for v in model.get('versions', ()) if str(v.get('id')) == version_id), None)
         if not version:
             raise civitai.GalleryError('選択したバージョンが見つかりません。', 404)
         item = next((f for f in version.get('files', ()) if str(f.get('id')) == file_id), None)
@@ -681,7 +675,7 @@ class DownloadManager:
             job = self.records.get(str(job_id))
             if not job:
                 raise civitai.GalleryError('ダウンロードが見つかりません。', 404)
-            if job['status'] in ACTIVE:
+            if job['status'] in ('queued', 'downloading'):
                 job['status'] = 'cancelled'
             return job.copy()
 
@@ -710,7 +704,9 @@ class DownloadManager:
                 else:
                     error = '取得元に接続できませんでした。時間を置いて再試行してください。'
                 with self.lock:
-                    if job['status'] != 'cancelled':
+                    if job['status'] == 'saving_assets':
+                        job.update(status='completed', assetWarnings=['incomplete'])
+                    elif job['status'] != 'cancelled':
                         job.update(status='failed', error=error, errorStatus=error_status)
                         if error_status in (401, 403):
                             job['errorProvider'] = download_origin(job['source'], item['url'])
@@ -797,6 +793,14 @@ class DownloadManager:
         expected = sha_value(item.get('sha256'))
         if item.get('sha256') and not expected:
             raise civitai.GalleryError('配布元のSHA-256が不正です。')
+
+        def save_assets(sha, stamp):
+            def unchanged():
+                return registered_directory(target.parent, roots) and file_stamp(target) == stamp
+            warnings = browser_assets.save(target, model, version, item, sha, unchanged)
+            with self.lock:
+                job.update(status='completed', assetWarnings=warnings)
+
         if os.path.lexists(target):
             prior = self.model_records(job['source'], model['id'], roots).get((str(version['id']), str(item['id'])))
             if not expected and prior and prior[0] == target:
@@ -806,10 +810,13 @@ class DownloadManager:
                 expected = self.known_hash(target, calculate=True)
             if expected and self.valid_local(target, roots) and self.known_hash(target, True) == expected:
                 with self.lock:
-                    if job['status'] != 'cancelled':
-                        self.record(job['source'], model, version, item, target, expected)
-                        size = target.stat().st_size
-                        job.update(status='completed', received=size, total=size)
+                    if job['status'] == 'cancelled':
+                        return
+                    self.record(job['source'], model, version, item, target, expected)
+                    stamp = file_stamp(target)
+                    size = target.stat().st_size
+                    job.update(status='saving_assets', received=size, total=size)
+                save_assets(expected, stamp)
                 return
             raise civitai.GalleryError('保存先に同名のファイルがあります。別の保存先を選んでください。', 409)
         staged = None
@@ -831,10 +838,12 @@ class DownloadManager:
                 except FileExistsError as exc:
                     raise civitai.GalleryError('保存先に同名のファイルがあります。', 409) from exc
                 self.record(job['source'], model, version, item, target, actual)
-                job.update(status='completed', total=job['received'])
+                stamp = file_stamp(target)
+                job.update(status='saving_assets', total=job['received'])
             with self.scan_lock:
                 self.scans.clear()
                 self.misses.clear()
+            save_assets(actual, stamp)
         finally:
             if staged is not None:
                 staged.unlink(missing_ok=True)
