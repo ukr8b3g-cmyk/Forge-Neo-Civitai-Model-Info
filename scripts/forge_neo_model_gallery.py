@@ -2,7 +2,6 @@ import os
 import hashlib
 import io
 import re
-import threading
 from contextlib import ExitStack
 from pathlib import Path
 from typing import Literal
@@ -20,13 +19,13 @@ from modules import hashes, script_callbacks, shared, ui_extra_networks
 from modules.options import OptionHTML
 from modules.paths_internal import data_path
 from model_gallery import browser_assets, civitai, file_actions, huggingface
-from model_gallery.storage import asset, atomic_write, cover_path, identity, read_state, signature, write_state
+from model_gallery.storage import (GALLERY_LOCKS, asset, atomic_write, cover_path, gallery_lock_index,
+                                   gallery_state, identity, image_exists, prepare_examples, signature, write_examples)
 
 
 ROOT = Path(data_path).absolute() / 'model-gallery'
 PRIVATE = Path(os.environ.get('LOCALAPPDATA') or Path.home() / '.config') / 'Forge-Neo-Model-Gallery' / identity(ROOT)
 PAGES = {'lora', 'checkpoints', 'textual inversion'}
-LOCKS = [threading.Lock() for _ in range(32)]
 
 
 class Card(BaseModel):
@@ -127,7 +126,8 @@ def cover_status(model, state):
     expected = state.get('cover_stamp')
     if expected:
         try:
-            if signature(cover_path(model)) == expected:
+            path = cover_path(model)
+            if not file_actions.linked(path) and signature(path) == expected:
                 return state.get('cover')
         except FileNotFoundError:
             pass
@@ -136,7 +136,7 @@ def cover_status(model, state):
 
 def detail(page, item, model, folder):
     stamp = signature(model)
-    state = read_state(folder, stamp)
+    _, state = gallery_state(model, folder, stamp)
     user = item.get('user_metadata') or {}
     portable = browser_assets.read_info(model) if not state.get('remote') else {}
     remote = state.get('remote') or portable.get('remote') or {}
@@ -153,7 +153,7 @@ def detail(page, item, model, folder):
 def detail_response(data, recipes):
     """Send this UI the reusable values without transferring raw generation graphs."""
     if recipes and 'images' in data:
-        data['images'] = [dict({k: v for k, v in row.items() if k != 'meta'}, example=civitai.example_recipe(row))
+        data['images'] = [dict({k: v for k, v in row.items() if k != 'meta'}, example=row.get('example') or civitai.example_recipe(row))
                           for row in data['images']]
     return data
 
@@ -191,13 +191,13 @@ def fetch_civitai(card, page, item, model, folder, old, limit, quality):
         rows, skipped = civitai.collect(client, version, key, folder, old.get('images', []), limit, quality)
         model_info = version.get('model') or {}
         description = model_info.get('description')
-        same_version = version['id'] == old.get('remote', {}).get('id')
+        same_version = str(version['id']) == str(old.get('remote', {}).get('id'))
         if description is None:
             try:
                 description = civitai.request_json(client, 'models/' + str(version['modelId']), key).get('description')
             except (civitai.GalleryError, httpx.HTTPError):
                 description = old.get('remote', {}).get('modelDescription') if same_version else None
-    remote = {'id': version['id'], 'modelId': version['modelId'], 'name': model_info.get('name'),
+    remote = {'provider': 'civitai', 'id': version['id'], 'modelId': version['modelId'], 'name': model_info.get('name'),
               'version': version.get('name'), 'base': version.get('baseModel'), 'triggers': version.get('trainedWords') or [],
               'description': civitai.plain_text(version.get('description')), 'modelDescription': civitai.plain_text(description)}
     return remote, rows, skipped, sha, same_version
@@ -205,7 +205,8 @@ def fetch_civitai(card, page, item, model, folder, old, limit, quality):
 
 def sync_card(card, page, item, model, folder):
     stamp = signature(model)
-    old = read_state(folder, stamp)
+    legacy = folder
+    folder, old = prepare_examples(model, legacy, stamp)
     if not old.get('remote'):
         portable = browser_assets.read_info(model)
         remote = portable.get('remote') or {}
@@ -223,8 +224,8 @@ def sync_card(card, page, item, model, folder):
                 return {'result': 'existing'}
             chosen = next((row for row in old['images'] if row['key'] == old.get('cover') and asset(folder, row['key']).is_file()), examples[0])
             set_cover(page, item, model, folder, old, chosen)
-            write_state(folder, old)
-            return dict(detail(page, item, model, folder), coverAdded=True, examplesFetched=0)
+            write_examples(model, folder, old)
+            return dict(detail(page, item, model, legacy), coverAdded=True, examplesFetched=0)
     hf = huggingface.reference(card.version) if card.version.strip() else saved.get('hf')
     if hf:
         with httpx.Client(timeout=25, headers={'User-Agent':'Civitai-Model-Info'}) as client:
@@ -246,17 +247,17 @@ def sync_card(card, page, item, model, folder):
     included = {row['key'] for row in rows}
     rows.extend(row for row in old.get('images',[]) if row.get('local') and row['key'] not in included)
     state = dict(old, remote=remote, sha256=sha, signature=stamp, images=rows, skipped=skipped,
-                 remoteCount=remote_count, fetchLimit=limit)
+                 remoteCount=remote_count, fetchLimit=limit, downloadedExamples=False)
     cover_added = bool(rows) and not native_cover(page, item, model)
     if cover_added:
         set_cover(page, item, model, folder, state, rows[0])
-    write_state(folder, state)
+    write_examples(model, folder, state)
     # Retire only this gallery's previously indexed copies after the new index is durable.
     keep = {r['key'] for r in rows}
     for row in old.get('images', []):
         if row['key'] not in keep:
             asset(folder, row['key']).unlink(missing_ok=True)
-    return dict(detail(page, item, model, folder), coverAdded=cover_added, examplesFetched=remote_count)
+    return dict(detail(page, item, model, legacy), coverAdded=cover_added, examplesFetched=remote_count)
 
 
 def routes(demo, app):
@@ -311,7 +312,7 @@ def routes(demo, app):
         for card in cards:
             try:
                 _, _, model, folder = resolve(card.page, card.name)
-                state = read_state(folder, signature(model))
+                _, state = gallery_state(model, folder, signature(model))
                 result.append({'count': len(state.get('images', [])), 'cover': bool(cover_status(model, state)),
                                'stamp': str((state.get('cover_stamp') or ['', ''])[-1])})
             except (HTTPException, OSError, ValueError):
@@ -321,10 +322,10 @@ def routes(demo, app):
     @api.get('/image')
     def image(page: str, name: str, key: str):
         _, _, model, folder = resolve(page, name)
-        state = read_state(folder, signature(model))
+        folder, state = gallery_state(model, folder, signature(model))
         if key == 'cover' and cover_status(model, state):
             path = cover_path(model)
-        elif any(row['key'] == key for row in state.get('images', [])):
+        elif any(row['key'] == key for row in state.get('images', [])) and image_exists(folder, key):
             path = asset(folder, key)
         else:
             raise HTTPException(404)
@@ -334,7 +335,7 @@ def routes(demo, app):
 
     def change(card, operation):
         page, item, model, folder = resolve(card.page, card.name)
-        lock = LOCKS[int(folder.name, 16) % len(LOCKS)]
+        lock = GALLERY_LOCKS[gallery_lock_index(model)]
         with lock:
             try:
                 current = resolve(card.page, card.name)
@@ -354,13 +355,13 @@ def routes(demo, app):
         if not can_manage_shared(request, app):
             raise HTTPException(403, {'en': 'Sign in to manage files on a shared server.', 'ja': '共有サーバーでファイルを操作するには認証を設定してください。'})
         _, _, original, folder = resolve(card.page, card.name)
-        locks = {int(folder.name, 16) % len(LOCKS)}
+        locks = {gallery_lock_index(original)}
         if apply and card.action == 'move':
-            locks.add(int(identity(Path(card.destination) / original.name), 16) % len(LOCKS))
+            locks.add(gallery_lock_index(Path(card.destination) / original.name))
         try:
             with ExitStack() as stack:
                 for index in sorted(locks):
-                    stack.enter_context(LOCKS[index])
+                    stack.enter_context(GALLERY_LOCKS[index])
                 page, item, model, _ = resolve(card.page, card.name)
                 roots = [Path(p).absolute() for p in page.allowed_directories_for_previews() if p and Path(p).is_dir()]
                 previews = ui_extra_networks.allowed_preview_extensions()
@@ -370,7 +371,7 @@ def routes(demo, app):
                         or (apply and card.revision != revision)):
                     raise file_actions.FileActionError('The files changed. Reopen model details.', 'ファイルが変更されました。モデル詳細を開き直してください。')
                 if not apply:
-                    return {'files': [p.name for p in files], 'revision': revision,
+                    return {'files': [str(p.relative_to(model.parent)) for p in files], 'revision': revision,
                             'folders': file_actions.destinations(roots, model.parent) if card.action == 'move' else []}
                 if card.action == 'move':
                     file_actions.move(files, Path(card.destination), roots, previews, folder)
@@ -399,13 +400,14 @@ def routes(demo, app):
         return detail_response(change(card, sync_card), recipes)
 
     def choose(card, page, item, model, folder):
-        state = read_state(folder, signature(model))
+        legacy = folder
+        folder, state = prepare_examples(model, legacy, signature(model))
         row = next((r for r in state.get('images', []) if r['key'] == card.key), None)
         if not row:
             raise HTTPException(404, '作例が見つかりません。')
         set_cover(page, item, model, folder, state, row)
-        write_state(folder, state)
-        return detail(page, item, model, folder)
+        write_examples(model, folder, state)
+        return detail(page, item, model, legacy)
 
     @api.post('/cover')
     def cover(card: Cover, recipes: bool = False):
@@ -414,7 +416,7 @@ def routes(demo, app):
     def import_image(card, raw):
         def save(card, page, item, model, folder):
             stamp = signature(model)
-            state = read_state(folder,stamp)
+            legacy = folder
             try:
                 data = civitai.webp_image(io.BytesIO(raw), civitai.WEBP_QUALITY)
                 with Image.open(io.BytesIO(raw)) as im:
@@ -428,17 +430,18 @@ def routes(demo, app):
             fields = {'Prompt':'prompt','Negative prompt':'negativePrompt','Seed':'seed','Steps':'steps',
                       'CFG scale':'cfgScale','Sampler':'sampler','Schedule type':'scheduler','Model':'Model'}
             key = hashlib.sha256(raw).hexdigest()
+            folder, state = prepare_examples(model, legacy, stamp)
             rows = list(state.get('images',[]))
             if not any(row['key']==key for row in rows):
                 rows.append({'key':key,'local':True,'width':width,'height':height,
                              'meta':{dest:params[src] for src,dest in fields.items() if params.get(src) is not None}})
-            if not asset(folder,key).is_file():
+            if not image_exists(folder,key):
                 atomic_write(asset(folder,key),data)
             state.update(signature=stamp,images=rows)
             if not native_cover(page,item,model):
                 set_cover(page,item,model,folder,state,next(row for row in rows if row['key']==key))
-            write_state(folder,state)
-            return dict(detail(page,item,model,folder), imported=key)
+            write_examples(model,folder,state)
+            return dict(detail(page,item,model,legacy), imported=key)
         return change(card,save)
 
     @api.post('/import')

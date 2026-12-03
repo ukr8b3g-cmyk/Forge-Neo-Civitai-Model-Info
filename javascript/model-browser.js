@@ -32,7 +32,7 @@
     };
     const localLabels = {all: ["All", "すべて"], installed: ["Downloaded", "ダウンロード済み"], missing: ["Not downloaded", "未ダウンロード"]};
     const jobLabels = {
-        saving_assets: ["Saving model info and cover", "モデル情報と表紙を保存中"],
+        saving_assets: ["Saving model info and images", "モデル情報と画像を保存中"],
         queued: ["Queued", "待機中"], downloading: ["Downloading", "ダウンロード中"], completed: ["Downloaded", "ダウンロード済み"],
         cancelled: ["Cancelled", "キャンセル済み"], failed: ["Failed", "失敗"]
     };
@@ -1421,7 +1421,8 @@
                 metadata:t("Model info could not be added.","モデル情報を追加できませんでした。"),
                 image:t("The cover could not be saved.","表紙画像を保存できませんでした。"),
                 no_image:t("This version has no cover image.","このバージョンには表紙画像がありません。"),
-                incomplete:t("Model info or cover could not be saved.","モデル情報または表紙を保存できませんでした。")
+                examples:t("Some example images could not be saved.","一部の作例画像を保存できませんでした。"),
+                incomplete:t("Model info or images could not be saved.","モデル情報または画像を保存できませんでした。")
             };
             for(const key of job.assetWarnings || []) if(messages[key]) node.append(el("span","muted",messages[key]));
         }

@@ -4,12 +4,11 @@ import hashlib
 import json
 import os
 import shutil
-import stat
 import subprocess
 import tempfile
 from pathlib import Path
 
-from .storage import cover_path, identity, read_state, signature, write_state
+from .storage import ASSET_KEY, cover_path, examples_path, identity, is_examples_folder, linked, read_state, signature, write_state
 
 
 class FileActionError(Exception):
@@ -28,11 +27,6 @@ def digest(values):
     return hashlib.sha256(json.dumps(values).encode('utf-8')).hexdigest()
 
 
-def linked(path):
-    info = path.lstat()
-    return stat.S_ISLNK(info.st_mode) or bool(getattr(info, 'st_file_attributes', 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT)
-
-
 def valid_directory(path, roots):
     if not path.is_absolute() or '..' in path.parts:
         return False
@@ -45,7 +39,7 @@ def destinations(roots, current):
     for root in roots:
         for base, children, _ in os.walk(root):
             folder = Path(base)
-            children[:] = sorted(name for name in children if not linked(folder / name))
+            children[:] = sorted(name for name in children if not is_examples_folder(folder / name) and not linked(folder / name))
             physical = folder.resolve()
             if physical != current.resolve():
                 found.setdefault(physical, str(folder))
@@ -64,14 +58,23 @@ def sidecars(model, preview_extensions):
     existing = [p for p in paths if os.path.lexists(p)]
     if any(linked(p) or not p.is_file() for p in existing):
         raise FileActionError('A related file is a link or directory.', '関連ファイルにリンクまたはフォルダが含まれています。')
-    return existing
+    folder = examples_path(model)
+    if not os.path.lexists(folder):
+        return existing
+    if linked(folder) or not folder.is_dir():
+        raise FileActionError('The examples folder is invalid.', '作例フォルダーを確認してください。')
+    examples = sorted(folder.iterdir())
+    if any(linked(p) or not p.is_file() or
+           (p.name != 'gallery.json' and not (p.suffix == '.webp' and ASSET_KEY.fullmatch(p.stem))) for p in examples):
+        raise FileActionError('The examples folder contains unrelated files.', '作例フォルダーに関連外のファイルがあります。')
+    return existing + examples
 
 
 def shared_sidecars(model, companions, preview_extensions):
     if not companions:
         return False
     weights = {'.ckpt', '.safetensors', '.gguf', '.pt', '.pth', '.bin', '.sft'}
-    names = {p.name.casefold() for p in companions}
+    names = {p.name.casefold() for p in companions if p.parent.name != examples_path(model).name}
     for sibling in model.parent.iterdir():
         if sibling != model and sibling.suffix.lower() in weights:
             if names.intersection(n.casefold() for n in related_names(sibling, preview_extensions)):
@@ -130,8 +133,9 @@ def move(files, destination, roots, preview_extensions, gallery):
     if not valid_directory(destination, roots) or destination.samefile(model.parent):
         raise FileActionError('Choose another folder of the same model type.', '同じモデル種別の別フォルダを選んでください。', 400)
     target = destination / model.name
+    source_examples, target_examples = examples_path(model), examples_path(target)
     next_gallery = gallery.parent / identity(target)
-    if (os.path.lexists(target) or sidecars(target, preview_extensions)
+    if (os.path.lexists(target) or os.path.lexists(target_examples) or sidecars(target, preview_extensions)
             or shared_sidecars(target, files[1:], preview_extensions) or os.path.lexists(next_gallery)):
         raise FileActionError('The destination already has this model or related files.', '移動先に同名のモデルまたは関連ファイルがあります。')
     if os.path.lexists(gallery) and (linked(gallery) or not gallery.is_dir()):
@@ -140,10 +144,14 @@ def move(files, destination, roots, preview_extensions, gallery):
     cover = cover_path(model)
     owns_cover = bool(state.get('cover_stamp') and cover.is_file() and signature(cover) == state['cover_stamp'])
     moved = []
+    created_examples = False
     try:
+        if any(path.parent == source_examples for path in files[1:]):
+            target_examples.mkdir()
+            created_examples = True
         # Publish the model last. A rescan cannot find a half-copied model.
         for src in [*files[1:], model]:
-            dst = destination / src.name
+            dst = destination / src.relative_to(model.parent)
             move_file(src, dst)
             moved.append((src, dst))
         if gallery.is_dir():
@@ -169,7 +177,18 @@ def move(files, destination, roots, preview_extensions, gallery):
             names = ', '.join(failed)
             raise FileActionError('Move interrupted. Check both folders for ' + names,
                                   '移動が中断しました。両方のフォルダを確認してください。 ' + names)
+        if created_examples:
+            remove_empty_folder(target_examples)
         raise
+    if created_examples:
+        remove_empty_folder(source_examples)
+
+
+def remove_empty_folder(folder):
+    try:
+        folder.rmdir()
+    except OSError:
+        pass
 
 
 def recycle(files):
@@ -191,6 +210,9 @@ def recycle(files):
             send2trash(paths)
         if any(os.path.lexists(path) for path in paths):
             raise OSError('Recycle operation incomplete')
+        folder = examples_path(files[0])
+        if any(path.parent == folder for path in files[1:]):
+            remove_empty_folder(folder)
     except (OSError, ImportError, subprocess.SubprocessError) as exc:
         gone = ', '.join(p.name for p in files if not os.path.lexists(p))
         en = 'Could not move the files to the Recycle Bin.'

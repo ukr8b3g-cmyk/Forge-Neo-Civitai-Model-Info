@@ -1,4 +1,6 @@
 import hashlib
+import os
+import shutil
 import tempfile
 import unittest
 from pathlib import Path
@@ -6,10 +8,95 @@ from unittest.mock import patch
 
 from model_gallery import browser_assets, civitai
 from model_gallery.browser_downloads import DownloadManager
-from model_gallery.storage import cover_path
+from model_gallery.storage import (asset, cover_path, examples_path, gallery_state, prepare_examples,
+                                   share_example_data, signature, write_state)
 
 
 class DownloadAssetsTests(unittest.TestCase):
+    def test_equal_size_alone_never_merges_images_and_link_failure_preserves_both(self):
+        with tempfile.TemporaryDirectory() as directory:
+            model = Path(directory) / 'sample.safetensors'
+            cover = cover_path(model)
+            cover.write_bytes(b'first')
+            folder = examples_path(model)
+            folder.mkdir()
+            rows = [{'key': char * 64} for char in 'ab']
+            images = [asset(folder, row['key']) for row in rows]
+            images[0].write_bytes(b'other')
+            images[1].write_bytes(b'first')
+            with patch('os.link', side_effect=OSError):
+                share_example_data(model, folder, rows)
+            self.assertEqual([p.read_bytes() for p in images], [b'other', b'first'])
+            share_example_data(model, folder, rows)
+            self.assertFalse(cover.samefile(images[0]))
+            self.assertTrue(cover.samefile(images[1]))
+
+    def test_existing_native_cover_is_the_only_cover(self):
+        with tempfile.TemporaryDirectory() as directory:
+            model = Path(directory) / 'checkpoint.safetensors'
+            weights = b'checkpoint weights'
+            model.write_bytes(weights)
+            cover = model.with_suffix('.png')
+            cover.write_bytes(b'existing cover')
+            with patch.object(browser_assets, 'fetch_preview') as fetch:
+                warnings = browser_assets.save(model, {'id': '1', 'source': 'civitai'},
+                                              {'id': '2', 'image': 'https://image.civitai.com/cover'},
+                                              {'id': '3'}, hashlib.sha256(weights).hexdigest(), lambda: True)
+            self.assertEqual(warnings, [])
+            fetch.assert_not_called()
+            self.assertEqual(cover.read_bytes(), b'existing cover')
+            self.assertFalse(cover_path(model).exists())
+
+    def test_examples_and_version_can_be_read_after_copy_without_old_state(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            target = root / 'sample.safetensors'
+            weights = b'test weights'
+            target.write_bytes(weights)
+            sha = hashlib.sha256(weights).hexdigest()
+            urls = ['https://image.civitai.com/one', 'https://image.civitai.com/two', 'https://image.civitai.com/three']
+            version = dict(id='3', image=urls[0], previews=[{'url': url, 'example': {'prompt': url}} for url in urls])
+            model = dict(id='1', source='civitai')
+            with patch.object(browser_assets, 'fetch_preview', side_effect=[b'cover', b'another']) as fetch:
+                self.assertEqual(browser_assets.save(target, model, version, {'id': '4'}, sha, lambda: True, 2), [])
+                self.assertEqual([call.args[0] for call in fetch.call_args_list], urls[:2])
+            first_example = asset(examples_path(target), hashlib.sha256(urls[0].encode()).hexdigest())
+            self.assertTrue(cover_path(target).samefile(first_example))
+            destination = root / 'copied'
+            destination.mkdir()
+            copied = destination / target.name
+            for file in (target, cover_path(target), target.with_suffix('.metadata.json')):
+                shutil.copy2(file, destination / file.name)
+            shutil.copytree(examples_path(target), examples_path(copied))
+            os.utime(copied, (10, 10))
+            legacy = root / 'unused-cache'
+            folder, state = gallery_state(copied, legacy, signature(copied))
+            self.assertEqual([row['example']['prompt'] for row in state['images']], urls[:2])
+            self.assertEqual([asset(folder, row['key']).read_bytes() for row in state['images']], [b'cover', b'another'])
+            self.assertEqual(browser_assets.read_info(copied)['remote']['id'], '3')
+            copied.write_bytes(b'bad content!')
+            self.assertEqual(copied.stat().st_size, len(weights))
+            self.assertEqual(gallery_state(copied, legacy, signature(copied))[1], {})
+            self.assertEqual(browser_assets.read_info(copied), {})
+
+    def test_existing_gallery_is_copied_to_model_folder_without_removing_legacy(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            model = root / 'sample.safetensors'
+            model.write_bytes(b'test')
+            legacy = root / 'old-cache'
+            key = 'a' * 64
+            stamp = signature(model)
+            write_state(legacy, {'signature': stamp, 'images': [{'key': key, 'meta': {'prompt': 'kept'}}]})
+            asset(legacy, key).write_bytes(b'preserved')
+            self.assertEqual(gallery_state(model, legacy, stamp)[0], legacy)
+            folder, state = prepare_examples(model, legacy, stamp)
+            self.assertEqual(folder, examples_path(model))
+            self.assertEqual(state['images'][0]['meta']['prompt'], 'kept')
+            self.assertEqual(asset(folder, key).read_bytes(), asset(legacy, key).read_bytes())
+            self.assertTrue(asset(folder, key).samefile(asset(legacy, key)))
+            self.assertEqual(gallery_state(model, legacy, stamp)[0], folder)
+
     def test_transfer_and_retry_save_only_selected_version_sidecars(self):
         data = b'test weights'
         digest = hashlib.sha256(data).hexdigest()

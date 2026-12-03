@@ -1,4 +1,5 @@
-"""Portable information and cover saved alongside a browser download."""
+"""Portable information and images saved alongside a browser download."""
+import hashlib
 import json
 import os
 import tempfile
@@ -8,7 +9,11 @@ import httpx
 from PIL import Image
 
 from . import civitai, file_actions, huggingface
-from .storage import cover_path
+from .storage import (GALLERY_LOCKS, asset, cover_path, examples_path, gallery_lock_index, image_exists,
+                      matches_model, read_examples, signature, write_examples)
+
+# These sidecar names and still-image formats are read by the hosts' native model cards.
+PREVIEW_EXTENSIONS = ('.webp', '.png', '.jpg', '.jpeg', '.gif')
 
 
 def fetch_preview(url, max_edge):
@@ -30,9 +35,8 @@ def read_info(target):
         if not path.is_file() or file_actions.linked(path):
             return {}
         info = json.loads(path.read_text(encoding='utf-8'))
-        stat = target.stat()
         if (isinstance(info, dict) and info.get('schema') == 'forge-model-browser/1'
-                and (info.get('size'), info.get('mtimeNs')) == (stat.st_size, stat.st_mtime_ns)
+                and matches_model(target, [info.get('size'), info.get('mtimeNs')], signature(target), info.get('sha256'))
                 and isinstance(info.get('remote'), dict)):
             return info
     except (OSError, ValueError, RecursionError):
@@ -54,7 +58,12 @@ def create_file(path, data):
         staged.unlink(missing_ok=True)
 
 
-def save(target, model, version, item, sha, valid_target):
+def save(target, model, version, item, sha, valid_target, example_limit=20):
+    with GALLERY_LOCKS[gallery_lock_index(target)]:
+        return _save(target, model, version, item, sha, valid_target, example_limit)
+
+
+def _save(target, model, version, item, sha, valid_target, example_limit):
     source = model['source']
     remote = dict(provider=source, modelId=model['id'], id=version['id'], name=model.get('name'),
                   version=version.get('name'), base=version.get('base'), author=model.get('author'),
@@ -79,19 +88,75 @@ def save(target, model, version, item, sha, valid_target):
         warnings.append('metadata')
     url = version.get('image')
     path = cover_path(target)
+    cover_data = None
     try:
         if not valid_target():
             raise OSError()
-        if not os.path.lexists(path):
-            if not url:
+        previews = [target.with_name(target.stem + suffix + ext)
+                    for suffix in ('', '.preview') for ext in PREVIEW_EXTENSIONS]
+        has_preview = any(p.is_file() and not file_actions.linked(p) for p in previews)
+        if not has_preview:
+            if os.path.lexists(path):
+                warnings.append('image')
+            elif not url:
                 warnings.append('no_image')
             else:
                 data = fetch_preview(url, 1280)
                 if not valid_target():
                     raise OSError()
                 create_file(path, data)
-        elif file_actions.linked(path) or not path.is_file():
-            warnings.append('image')
+                cover_data = data
     except (OSError, ValueError, httpx.HTTPError, civitai.GalleryError, Image.DecompressionBombError):
         warnings.append('image')
+    previews = version.get('previews') or []
+    if previews:
+        try:
+            if not save_examples(target, remote, previews[:example_limit], url, cover_data, sha, valid_target):
+                warnings.append('examples')
+        except (OSError, ValueError):
+            warnings.append('examples')
     return warnings
+
+
+def save_examples(target, remote, previews, cover_url, cover_data, sha, valid_target):
+    if not valid_target():
+        return False
+    stamp = signature(target)
+    folder = examples_path(target)
+    folder.mkdir(exist_ok=True)
+    if file_actions.linked(folder):
+        return False
+    old = read_examples(target, stamp)
+    if old and not old.get('downloadedExamples'):
+        return True
+    rows = {}
+    skipped = 0
+    for preview in previews:
+        url = preview.get('url')
+        if not url:
+            continue
+        key = hashlib.sha256(url.encode()).hexdigest()
+        if not image_exists(folder, key):
+            try:
+                data = cover_data if url == cover_url and cover_data is not None else fetch_preview(url, 1280)
+                if not valid_target():
+                    return False
+                create_file(asset(folder, key), data)
+            except (OSError, ValueError, httpx.HTTPError, civitai.GalleryError, Image.DecompressionBombError):
+                skipped += 1
+                continue
+            if not image_exists(folder, key):
+                skipped += 1
+                continue
+        rows[key] = {'key': key, 'example': preview.get('example') or {}}
+    if rows and valid_target():
+        images = {**rows, **{row['key']: row for row in old.get('images', []) if row['key'] not in rows}}
+        state = dict(old, signature=stamp, sha256=sha, remote=remote, images=list(images.values()),
+                     downloadedExamples=True, skipped=skipped, remoteCount=len(rows), fetchLimit=len(previews))
+        if cover_data is not None and cover_url:
+            key = hashlib.sha256(cover_url.encode()).hexdigest()
+            if key in images:
+                state.update(cover=key, cover_stamp=signature(cover_path(target)))
+        write_examples(target, folder, state)
+        return not skipped
+    return False

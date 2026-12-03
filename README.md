@@ -1,6 +1,6 @@
 [日本語の説明へ](#japanese)
 
-# Civitai Model Info 0.9 for Forge Neo and reForge
+# Civitai Model Info 0.9.1 for Forge Neo and reForge
 
 ![Model Browser with LoRA and MOSS Image filters applied](docs/images/model-browser.webp)
 
@@ -40,7 +40,9 @@ Click a card, choose the **Version**, **File**, and **Destination**, then select
 
 ![Version, file, destination, and download button alongside the selected example](docs/images/model-detail.webp)
 
-The browser saves the weights and a matching `.metadata.json` file in the destination folder. The JSON includes the selected version, trigger words, SHA-256 hash, and any generation data published with the cover example. When the version has a cover, it is saved as `.preview.webp` at WebP quality 80. Existing covers and metadata are preserved. Open **Model info** on the local card to view the saved details.
+The browser saves the weights and a matching `.metadata.json` file in the destination folder. The JSON includes the selected version, trigger words, SHA-256 hash, and any generation data published with the cover example. The cover is saved as `.preview.webp` when available. When the browser receives a gallery for the selected version, it also saves example images up to the configured example limit. Existing covers and metadata are preserved.
+
+To use the model in another installation, copy the weights, the matching `.preview.webp` and `.metadata.json` files, and the `<model filename>.examples/` folder together. Each example is a WebP image at quality 80. The folder also holds `gallery.json`, which associates the images with their generation data. The WebP files can be opened directly, and this extension reads the examples and prompts from the copied folder.
 
 The image above shows **Generation data** and **Model information** expanded. Both start collapsed. Select an example to see the prompt and settings shared with that image. Copy the prompt, negative prompt, trigger words, or an individual value such as the seed. **Send to txt2img** and **Send to img2img** fill the prompt fields. Click the main image to fit it to the window and use the arrows to browse examples.
 
@@ -51,6 +53,8 @@ Open **Downloads → Civitai account** from Forge on the same PC. Each entry inc
 ## Manage local models and examples
 
 In **txt2img** or **img2img**, open the **Model info** icon on a checkpoint, LoRA, or textual inversion card. **Refresh examples** fetches examples for the linked model. You can also enter its Civitai or Hugging Face URL, drop your own images into the panel, or select an example as the cover.
+
+Refreshing examples, adding an image, or selecting a cover copies any examples from the older installation-specific gallery into the model’s `.examples` folder. These actions require write access to the model folder.
 
 ![Local Moss-QT model with its filename, folder, cover, and example strip](docs/images/local-gallery.webp)
 
@@ -64,7 +68,7 @@ For a whole folder, open **Model Browser → Options → Bulk fetch**, choose th
 
 ![モデルブラウザでLoRAとMOSS Imageを絞り込んだ一覧](docs/images/model-browser.webp)
 
-**Civitai Model Info** （0.9）は、Forge NeoとreForgeでモデルを探し、バージョンを選んでダウンロードし、作例のプロンプトを再利用できる拡張機能です。オンラインのモデルは上部の「モデルブラウザ」から、PCにあるモデルは各カードの「モデル詳細」から開きます。
+**Civitai Model Info** （0.9.1）は、Forge NeoとreForgeでモデルを探し、バージョンを選んでダウンロードし、作例のプロンプトを再利用できる拡張機能です。オンラインのモデルは上部の「モデルブラウザ」から、PCにあるモデルは各カードの「モデル詳細」から開きます。
 
 **Civitai APIキーの登録を強くおすすめします。** 公開モデルの検索はキーなしでも使えます。キーを登録すると、Civitaiアカウントのダウンロード履歴を表示でき、ログインが必要なモデルもアカウントの権限の範囲でダウンロードできます。
 
@@ -100,7 +104,9 @@ For a whole folder, open **Model Browser → Options → Bulk fetch**, choose th
 
 ![バージョン、ファイル、保存先を選ぶモデル詳細画面](docs/images/model-detail.webp)
 
-保存先にはモデル本体と同じ名前の `.metadata.json` が作成されます。選んだバージョン、トリガーワード、SHA-256、表紙の作例に公開されている生成データが入ります。表紙がある場合は `.preview.webp`（WebP品質80）も保存します。既存の表紙やメタデータは保持されます。保存した情報は、ローカルのモデルカードから「モデル詳細」を開いて確認できます。
+保存先にはモデル本体と同じ名前の `.metadata.json` が作成されます。選んだバージョン、トリガーワード、SHA-256、表紙の作例に公開されている生成データが入ります。表紙がある場合は `.preview.webp` も保存します。選んだバージョンの作例一覧を取得できた場合は、設定した枚数まで保存します。既存の表紙やメタデータは保持されます。
+
+別の環境で使うときは、モデル本体と、対応する `.preview.webp`、`.metadata.json`、`<モデルのファイル名>.examples/` フォルダーをまとめてコピーします。作例はWebP品質80の画像として直接開けます。この拡張の「モデル詳細」では、同じフォルダーの `gallery.json` を使って各画像のプロンプトなども表示します。
 
 「生成データ」と「モデル情報」は初期状態では閉じています。見たい作例を選んで「生成データ」を開くと、その画像に記録されたプロンプトや設定を確認できます。プロンプト、ネガティブプロンプト、トリガーワード、シードなどは個別にコピーできます。「txt2imgへ送る」「img2imgへ送る」でプロンプト欄に転送できます。メイン画像をクリックすると画面内に収まる大きさで拡大され、矢印で次の作例に進めます。
 
@@ -111,6 +117,8 @@ Forgeを動かしているPCで **ダウンロード履歴 → Civitaiアカウ�
 ### PCにあるモデルと作例を管理する
 
 **txt2img** または **img2img** で、チェックポイント、LoRA、Textual Inversionのカードにある「モデル詳細」アイコンを開きます。「作例を更新」で配布元の作例を取得できます。Civitai・Hugging FaceのURLを指定する、手元の画像をドロップして追加する、作例から表紙を選ぶ、といった操作もできます。
+
+旧版で保存した作例は、「作例を更新」、画像の追加、表紙の選択を行ったときにモデルの `.examples` フォルダーへコピーされます。これらの操作にはモデルフォルダーへの書き込み権限が必要です。
 
 ![ローカルモデルの表紙、保存先、作例一覧](docs/images/local-gallery.webp)
 

@@ -20,7 +20,7 @@ from urllib.parse import urljoin, urlsplit
 import httpx
 
 from . import browser_assets, civitai, file_actions
-from .storage import identity, read_state
+from .storage import identity, is_examples_folder, read_state
 
 
 WEIGHTS = {'.safetensors', '.sft', '.gguf', '.ckpt', '.pt', '.pth', '.bin', '.onnx',
@@ -133,11 +133,12 @@ def registered_directory(path, roots):
 
 
 class DownloadManager:
-    def __init__(self, root, roots_callback, token_callback, detail_callback):
+    def __init__(self, root, roots_callback, token_callback, detail_callback, example_limit=lambda: 20):
         self.root = Path(root)
         self.roots_callback = roots_callback
         self.token_callback = token_callback
         self.detail_callback = detail_callback
+        self.example_limit = example_limit
         self.lock = threading.RLock()
         self.db_lock = threading.RLock()
         self.db_ready = False
@@ -264,7 +265,7 @@ class DownloadManager:
     def browse_folders(self, value):
         path = self.existing_folder(value)
         return {'path':str(path), 'parent':str(path.parent),
-                'children':sorted((p.name for p in path.iterdir() if p.is_dir()),key=str.casefold),
+                'children':sorted((p.name for p in path.iterdir() if p.is_dir() and not is_examples_folder(p)),key=str.casefold),
                 'drives':os.listdrives() if hasattr(os,'listdrives') else []}
 
     def scan(self, roots):
@@ -293,7 +294,7 @@ class DownloadManager:
                     regular_dirs = []
                     for name in children:
                         try:
-                            if not file_actions.linked(folder / name):
+                            if not is_examples_folder(folder / name) and not file_actions.linked(folder / name):
                                 regular_dirs.append(name)
                         except OSError:
                             continue
@@ -797,7 +798,8 @@ class DownloadManager:
         def save_assets(sha, stamp):
             def unchanged():
                 return registered_directory(target.parent, roots) and file_stamp(target) == stamp
-            warnings = browser_assets.save(target, model, version, item, sha, unchanged)
+            limit = max(1, min(100, int(self.example_limit())))
+            warnings = browser_assets.save(target, model, version, item, sha, unchanged, limit)
             with self.lock:
                 job.update(status='completed', assetWarnings=warnings)
 

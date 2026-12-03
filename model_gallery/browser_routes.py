@@ -152,7 +152,7 @@ def original_image_url(url):
 def browser_router(root, token, app):
     router = APIRouter(prefix='/browser')
     cache = root / 'browser'
-    downloads = DownloadManager(cache, model_roots, token, detail)
+    downloads = DownloadManager(cache, model_roots, token, detail, lambda: getattr(shared.opts, 'fmg_limit', 20))
     thumb_dir = cache / 'thumbnails'
     locks = [threading.Lock() for _ in range(16)]
     cleaned_at = 0.0
