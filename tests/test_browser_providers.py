@@ -3,7 +3,7 @@ from unittest.mock import patch
 
 import httpx
 
-from model_gallery import browser_providers as providers
+from model_gallery import browser_catalogs as catalogs, browser_providers as providers
 
 
 class BrowserProviderTests(unittest.TestCase):
@@ -106,17 +106,43 @@ class BrowserProviderTests(unittest.TestCase):
             self.assertTrue(selected['detailLoaded'])
             self.assertEqual(selected['triggers'], ['trigger'])
 
+    def test_content_filter_is_sent_only_when_the_user_selects_it(self):
+        for choice, nsfw, rating in [('', None, None), ('include', 'true', 'all'), ('exclude', 'false', 'safe')]:
+            with self.subTest(choice=choice):
+                def serve(request):
+                    self.assertEqual(request.url.params.get('nsfw'), nsfw)
+                    return httpx.Response(200, json={'items': []})
+                with self.client(serve):
+                    providers.search('civitai', {'q': 'example', 'mature': choice})
+                with patch.object(catalogs, 'archive_page', return_value={'data': {'results': []}}) as archive:
+                    catalogs.search('archive', {'q': 'example', 'mature': choice}, None)
+                    self.assertEqual(archive.call_args.args[1].get('rating'), rating)
+
+    def test_red_url_uses_direct_model_lookup_and_respects_explicit_exclusion(self):
+        def serve(request):
+            self.assertEqual(request.url.path, '/api/v1/models/3')
+            self.assertNotIn('nsfw', request.url.params)
+            self.assertEqual(request.headers.get('authorization'), 'Bearer test')
+            return httpx.Response(200, json={'id': 3, 'nsfw': True, 'modelVersions': [{'id': 13}]})
+        query = {'q': 'https://civitai.red/models/3?modelVersionId=13'}
+        with self.client(serve):
+            item = providers.search('civitai', query, token='test')['items'][0]
+            self.assertEqual((item['url'], item['preferredVersion']), ('https://civitai.red/models/3', '13'))
+            self.assertEqual(providers.search('civitai', {**query, 'mature': 'exclude'}, token='test')['items'], [])
+
     def test_card_cover_follows_version_from_url_or_filter(self):
         latest = 'https://image.civitai.com/latest.jpg'
         earlier = 'https://image.civitai.com/earlier.jpg'
         versions = [{'id': 11, 'baseModel': 'A', 'images': [{'url': latest}]},
                     {'id': 12, 'baseModel': 'B', 'images': [{'url': earlier}]},
                     {'id': 13, 'baseModel': 'C', 'images': []}]
-        page = {'items': [{'id': 3, 'modelVersions': versions}]}
+        model = {'id': 3, 'modelVersions': versions}
+        def serve(request):
+            return httpx.Response(200, json=model if request.url.path.endswith('/models/3') else {'items': [model]})
         for filters, expected in [({}, latest), ({'bases': ['B']}, earlier),
                                   ({'q': 'https://civitai.com/models/3?modelVersionId=12'}, earlier),
                                   ({'bases': ['C']}, '')]:
-            with self.subTest(filters=filters), self.client(lambda request: httpx.Response(200, json=page)):
+            with self.subTest(filters=filters), self.client(serve):
                 self.assertEqual(providers.search('civitai', filters)['items'][0]['image'], expected)
 
     def test_date_filters_have_explicit_native_fallback(self):

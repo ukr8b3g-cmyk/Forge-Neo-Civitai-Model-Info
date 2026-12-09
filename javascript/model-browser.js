@@ -28,9 +28,11 @@
         bases: ["Base Model", "ベースモデル"], checkpoint: ["Checkpoint Type", "Checkpointタイプ"],
         formats: ["File Format", "ファイル形式"], category: ["Category", "カテゴリ"], period: ["Period", "期間"],
         username: ["Users", "作者"], tags: ["Tags", "タグ"], status: ["Model Status", "公開状態"],
+        mature: ["Mature content", "成人向けコンテンツ"],
         from: ["From", "開始日"], to: ["To", "終了日"], library: ["Library", "ダウンロード状態"]
     };
     const localLabels = {all: ["All", "すべて"], installed: ["Downloaded", "ダウンロード済み"], missing: ["Not downloaded", "未ダウンロード"]};
+    const matureLabels = {include: ["Include", "含める"], exclude: ["Exclude", "除外する"]};
     const jobLabels = {
         saving_assets: ["Saving model info and images", "モデル情報と画像を保存中"],
         queued: ["Queued", "待機中"], downloading: ["Downloading", "ダウンロード中"], completed: ["Downloaded", "ダウンロード済み"],
@@ -154,6 +156,7 @@
     function display(key, value) {
         if (key === "types") return typeNames[value] || value;
         if (key === "library") return t(...localLabels[value]);
+        if (key === "mature") return matureLabels[value] ? t(...matureLabels[value]) : value;
         if (["category","sort","period","checkpoint","status"].includes(key) && language()) return japaneseTerms[value] || value;
         return value;
     }
@@ -712,6 +715,7 @@
                 sync();
             };
             addChips("period",(options.periods || ["Day","Week","Month","Year","AllTime"]).filter(v=>v!=="AllTime"),false,t("All Time","全期間"));
+            addChips("mature",Object.keys(matureLabels),false,t("Source default","取得元の既定"));
             if (supported("from") || supported("to")) {
                 const field=group(body,t("Published","公開日"),false);
                 for (const key of ["from","to"].filter(supported)) {

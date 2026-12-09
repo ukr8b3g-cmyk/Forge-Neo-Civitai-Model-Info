@@ -165,7 +165,7 @@ def browser_router(root, token, app):
         data = endpoint(browser_providers.options, token())
         capabilities = dict(data['capabilities'])
         capabilities['civitai'] = list(dict.fromkeys([*capabilities['civitai'], 'from', 'to']))
-        capabilities['archive'] = ['q', 'sort', 'types', 'bases', 'username', 'tags']
+        capabilities['archive'] = ['q', 'sort', 'types', 'bases', 'username', 'tags', 'mature']
         capabilities['openmodeldb'] = ['q', 'sort']
         local = loopback_request(request)
         return {**data, 'capabilities': capabilities,

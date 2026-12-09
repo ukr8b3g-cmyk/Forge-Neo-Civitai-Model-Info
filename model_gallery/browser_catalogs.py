@@ -188,7 +188,10 @@ def search(source, filters, cursor):
             raise GalleryError('CivArchiveのモデルURLを入力してください。')
         return {'items': [archive_detail(key)], 'next': None}
     sort = {'Newest': 'newest', 'Oldest': 'oldest', 'Relevancy': 'relevance'}.get(filters.get('sort'), 'top')
-    params = {'q': q, 'platform': 'civitai', 'kind': 'version', 'rating': 'safe', 'page': page, 'sort': sort}
+    params = {'q': q, 'platform': 'civitai', 'kind': 'version', 'page': page, 'sort': sort}
+    rating = {'include': 'all', 'exclude': 'safe'}.get(str(filters.get('mature')))
+    if rating:
+        params['rating'] = rating
     for field, target in [('types','type'), ('bases','base_model'), ('username','username'), ('tags','tags')]:
         value = filters.get(field)
         if value:

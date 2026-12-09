@@ -33,7 +33,7 @@ HF_MODEL_FORMATS = {'.safetensors': 'SafeTensor', '.sft': 'SafeTensor', '.ckpt':
                     '.pt': 'PyTorch', '.pth': 'PyTorch', '.gguf': 'GGUF', '.onnx': 'ONNX',
                     '.tflite': 'TFLite', '.mlmodel': 'Core ML', '.h5': 'HDF5', '.msgpack': 'Flax', '.param': 'NCNN'}
 CAPABILITIES = {'civitai': ['q', 'sort', 'bases', 'types', 'category', 'period', 'checkpoint',
-                            'formats', 'status', 'username', 'tags', 'from', 'to'],
+                            'formats', 'status', 'username', 'tags', 'from', 'to', 'mature'],
                 'hf': ['q', 'sort', 'username', 'tags']}
 _option_cache = None
 _option_lock = threading.Lock()
@@ -204,7 +204,8 @@ def _civ_feed_url(filters):
         param = STATUSES.get(status) or {'Featured': 'isFeatured', 'Hidden': 'hidden'}.get(status)
         if param:
             params.append((param, 'true'))
-    return CIV_SITE + '/models?' + urlencode(params)
+    site = 'https://civitai.red' if _first(filters, 'mature') == 'include' else CIV_SITE
+    return site + '/models?' + urlencode(params)
 
 
 def _civ_reference(client, value, token):
@@ -228,6 +229,24 @@ def _civ_reference(client, value, token):
 def _civ_search(client, filters, cursor, token):
     values = lambda key: _values(filters, key)
     first = lambda key: _first(filters, key)
+    query = first('q')
+    model_id, requested_version = _civ_reference(client, query, token)
+    if model_id:
+        model = _civ_json(client, 'models/' + model_id, token)
+        if str(model.get('id')) != model_id:
+            raise GalleryError('モデル情報が選択中のモデルと一致しません。', 502)
+        if first('mature') == 'exclude' and model.get('nsfw'):
+            return {'items': [], 'next': None}
+        card = _civ_model(model)
+        if requested_version:
+            selected = next((item for item in card['versions'] if item['id'] == requested_version), None)
+            if selected is None:
+                return {'items': [], 'next': None}
+            card.update(image=selected['image'], preferredVersion=requested_version)
+        if urlsplit(query).hostname in ('civitai.red', 'www.civitai.red'):
+            card['url'] = 'https://civitai.red/models/' + model_id
+        return {'items': [card], 'next': None}
+
     statuses = values('status')
     sort = first('sort') or ('Relevancy' if first('q') else 'Hot')
     if sort not in SORTS['civitai']:
@@ -237,7 +256,10 @@ def _civ_search(client, filters, cursor, token):
         if len(set(values('category') + values('tags'))) > 1:
             notice += ' リンク先に引き継げるカテゴリ・タグは先頭の1件です。'
         return _native_result(_civ_feed_url(filters), notice)
-    params = {'limit': PAGE_SIZE, 'nsfw': 'false'}
+    params = {'limit': PAGE_SIZE}
+    mature = first('mature')
+    if mature in ('include', 'exclude'):
+        params['nsfw'] = 'true' if mature == 'include' else 'false'
     for key, param in [('q', 'query'), ('period', 'period'), ('checkpoint', 'checkpointType'), ('username', 'username')]:
         value = first(key)
         if value:
@@ -256,10 +278,6 @@ def _civ_search(client, filters, cursor, token):
         # another reported format, so filtering upstream would discard valid OR matches.
         params['fileFormats'] = formats * 2 if len(formats) == 1 else formats
     params.update({STATUSES[status]: 'true' for status in statuses})
-    model_id, requested_version = _civ_reference(client, first('q'), token)
-    if model_id:
-        params.pop('query')
-        params['ids'] = model_id
     tags = list(dict.fromkeys(values('category') + values('tags')))
     if tags:
         params['tag'] = tags[0].casefold()
@@ -275,14 +293,12 @@ def _civ_search(client, filters, cursor, token):
                 candidates = [v for v in card['versions'] if (not bases or v['base'] in bases)
                               and (not formats or any(f['format'] in reported_formats
                                    or (match_pt and f['name'].casefold().endswith('.pt')) for f in v['files']))]
-                if requested_version:
-                    candidates = [v for v in candidates if v['id'] == requested_version]
-                if not candidates and (requested_version or bases or formats):
+                if not candidates and (bases or formats):
                     continue
                 if candidates:
                     selected = candidates[0]
                     card['image'] = selected['image']
-                    if requested_version or bases or formats:
+                    if bases or formats:
                         card['preferredVersion'] = selected['id']
                 items.append(card)
         metadata = page.get('metadata') or {}
