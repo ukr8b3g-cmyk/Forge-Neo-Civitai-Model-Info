@@ -15,6 +15,8 @@ from .civitai import GalleryError, plain_text
 
 PAGE_SIZE = 24
 CIV_SITE = 'https://civitai.com'
+CIV_RED_SITE = 'https://civitai.red'
+CIV_RED_HOSTS = {'civitai.red', 'www.civitai.red'}
 SORTS = {
     'civitai': ['Hot', 'Highest Rated', 'Most Downloaded', 'Most Liked', 'Most Discussed',
                 'Most Collected', 'Most Images', 'Newest', 'Oldest', 'Relevancy'],
@@ -33,7 +35,7 @@ HF_MODEL_FORMATS = {'.safetensors': 'SafeTensor', '.sft': 'SafeTensor', '.ckpt':
                     '.pt': 'PyTorch', '.pth': 'PyTorch', '.gguf': 'GGUF', '.onnx': 'ONNX',
                     '.tflite': 'TFLite', '.mlmodel': 'Core ML', '.h5': 'HDF5', '.msgpack': 'Flax', '.param': 'NCNN'}
 CAPABILITIES = {'civitai': ['q', 'sort', 'bases', 'types', 'category', 'period', 'checkpoint',
-                            'formats', 'status', 'username', 'tags', 'from', 'to', 'mature'],
+                            'formats', 'status', 'username', 'tags', 'from', 'to'],
                 'hf': ['q', 'sort', 'username', 'tags']}
 _option_cache = None
 _option_lock = threading.Lock()
@@ -112,7 +114,7 @@ def _civ_images(images):
                 yield {**item, 'url': parsed._replace(path=path, query='', fragment='').geturl()}
 
 
-def _civ_model(data):
+def _civ_model(data, site='com'):
     model_id = str(data['id'])
     versions = []
     for version in data.get('modelVersions') or []:
@@ -152,7 +154,8 @@ def _civ_model(data):
     stats = data.get('stats') or {}
     return {'source': 'civitai', 'id': model_id, 'name': data.get('name') or model_id,
             'author': (data.get('creator') or {}).get('username') or '', 'type': data.get('type') or '',
-            'url': CIV_SITE + '/models/' + model_id, 'image': next((v['image'] for v in versions if v['image']), ''),
+            'site': site, 'url': (CIV_RED_SITE if site == 'red' else CIV_SITE) + '/models/' + model_id,
+            'image': next((v['image'] for v in versions if v['image']), ''),
             'description': plain_text(data.get('description')), 'tags': data.get('tags') or [],
             'downloads': stats.get('downloadCount'), 'likes': stats.get('thumbsUpCount'),
             'availability': data.get('mode') or data.get('availability') or '', 'versions': versions}
@@ -192,7 +195,7 @@ def download_history(token):
     return history
 
 
-def _civ_feed_url(filters):
+def _civ_feed_url(filters, site):
     params = []
     for key, param in [('q', 'query'), ('sort', 'sort'), ('types', 'types'), ('bases', 'baseModels'),
                        ('category', 'tag'), ('period', 'period'), ('checkpoint', 'checkpointType'),
@@ -204,11 +207,10 @@ def _civ_feed_url(filters):
         param = STATUSES.get(status) or {'Featured': 'isFeatured', 'Hidden': 'hidden'}.get(status)
         if param:
             params.append((param, 'true'))
-    site = 'https://civitai.red' if _first(filters, 'mature') == 'include' else CIV_SITE
-    return site + '/models?' + urlencode(params)
+    return (CIV_RED_SITE if site == 'red' else CIV_SITE) + '/models?' + urlencode(params)
 
 
-def _civ_reference(client, value, token):
+def _civ_reference(client, value, token, site):
     parsed = urlsplit(value)
     if parsed.scheme != 'https' or parsed.hostname not in ('civitai.com', 'civitai.red', 'civitai.green',
                                                           'www.civitai.com', 'www.civitai.red'):
@@ -221,7 +223,7 @@ def _civ_reference(client, value, token):
         return model[1], version
     version = re.fullmatch(r'/api/(?:v1/model-versions|download/models)/([1-9][0-9]{0,17})/?', parsed.path)
     if version:
-        data = _civ_json(client, 'model-versions/' + version[1], token)
+        data = _civ_json(client, 'model-versions/' + version[1], token, site=site)
         return str(data['modelId']), version[1]
     raise GalleryError('CivitaiのモデルまたはバージョンのURLを指定してください。')
 
@@ -230,21 +232,23 @@ def _civ_search(client, filters, cursor, token):
     values = lambda key: _values(filters, key)
     first = lambda key: _first(filters, key)
     query = first('q')
-    model_id, requested_version = _civ_reference(client, query, token)
+    site = 'com' if first('site') == 'com' else 'red'
+    host = urlsplit(query).hostname
+    if host in CIV_RED_HOSTS:
+        site = 'red'
+    elif host in ('civitai.com', 'www.civitai.com', 'civitai.green'):
+        site = 'com'
+    model_id, requested_version = _civ_reference(client, query, token, site)
     if model_id:
-        model = _civ_json(client, 'models/' + model_id, token)
+        model = _civ_json(client, 'models/' + model_id, token, site=site)
         if str(model.get('id')) != model_id:
             raise GalleryError('モデル情報が選択中のモデルと一致しません。', 502)
-        if first('mature') == 'exclude' and model.get('nsfw'):
-            return {'items': [], 'next': None}
-        card = _civ_model(model)
+        card = _civ_model(model, site)
         if requested_version:
             selected = next((item for item in card['versions'] if item['id'] == requested_version), None)
             if selected is None:
                 return {'items': [], 'next': None}
             card.update(image=selected['image'], preferredVersion=requested_version)
-        if urlsplit(query).hostname in ('civitai.red', 'www.civitai.red'):
-            card['url'] = 'https://civitai.red/models/' + model_id
         return {'items': [card], 'next': None}
 
     statuses = values('status')
@@ -255,11 +259,11 @@ def _civ_search(client, filters, cursor, token):
         notice = 'この条件はCivitaiのモデル一覧で確認できます。'
         if len(set(values('category') + values('tags'))) > 1:
             notice += ' リンク先に引き継げるカテゴリ・タグは先頭の1件です。'
-        return _native_result(_civ_feed_url(filters), notice)
+        return _native_result(_civ_feed_url(filters, site), notice)
     params = {'limit': PAGE_SIZE}
-    mature = first('mature')
-    if mature in ('include', 'exclude'):
-        params['nsfw'] = 'true' if mature == 'include' else 'false'
+    if site == 'red':
+        # The REST list endpoint otherwise uses its safe-only default even on Red.
+        params['nsfw'] = 'true'
     for key, param in [('q', 'query'), ('period', 'period'), ('checkpoint', 'checkpointType'), ('username', 'username')]:
         value = first(key)
         if value:
@@ -286,10 +290,10 @@ def _civ_search(client, filters, cursor, token):
     for _ in range(4):
         if cursor:
             params['cursor'] = cursor
-        page = _civ_json(client, 'models', token, **params)
+        page = _civ_json(client, 'models', token, site=site, **params)
         for model in page.get('items') or []:
             if needed_tags.issubset({t.casefold() for t in model.get('tags') or []}):
-                card = _civ_model(model)
+                card = _civ_model(model, site)
                 candidates = [v for v in card['versions'] if (not bases or v['base'] in bases)
                               and (not formats or any(f['format'] in reported_formats
                                    or (match_pt and f['name'].casefold().endswith('.pt')) for f in v['files']))]
@@ -498,11 +502,11 @@ def _hf_detail(client, repo, revision=''):
     return _hf_model(data, body, client)
 
 
-def detail(source, id, token='', version_id=None):
+def detail(source, id, token='', version_id=None, *, site='com'):
     try:
         with _client() as client:
             if source == 'civitai' and re.fullmatch('[1-9][0-9]{0,17}', str(id)):
-                data = _civ_json(client, 'models/' + str(id), token)
+                data = _civ_json(client, 'models/' + str(id), token, site=site)
                 if str(data.get('id')) != str(id):
                     raise GalleryError('モデル情報が選択中のモデルと一致しません。', 502)
                 versions = data.get('modelVersions') or []
@@ -512,11 +516,11 @@ def detail(source, id, token='', version_id=None):
                 if version_id and selected is None:
                     raise GalleryError('このモデルのバージョンが見つかりません。', 404)
                 if selected:
-                    expanded = _civ_json(client, 'model-versions/' + str(selected['id']), token)
+                    expanded = _civ_json(client, 'model-versions/' + str(selected['id']), token, site=site)
                     if str(expanded.get('modelId')) != str(id) or str(expanded.get('id')) != str(selected['id']):
                         raise GalleryError('バージョン情報が選択中のモデルと一致しません。', 502)
                     selected.update(expanded, _detailLoaded=True)
-                return _civ_model(data)
+                return _civ_model(data, site)
             if source == 'hf':
                 return _hf_detail(client, str(id), version_id or '')
     except (httpx.HTTPError, ValueError, KeyError) as exc:

@@ -117,6 +117,7 @@
     }
     function clone(value) { return JSON.parse(JSON.stringify(value)); }
     const sourceKey = "fmg.browser.source";
+    const civitaiSiteKey = "fmg.browser.civitaiSite";
     const preferencesKey = source => "fmg.browser.preferences." + source;
     const multiValueFilters = new Set(["types","bases","formats","tags","status"]);
     function getSaved(key) {
@@ -348,6 +349,8 @@
         node.dataset.fmbReady = "true";
         const previousSource = getSaved(sourceKey);
         let source = Object.hasOwn(sources,previousSource) ? previousSource : "civitai";
+        let civitaiSite = getSaved(civitaiSiteKey) === "com" ? "com" : "red";
+        const providerChoice = () => source === "civitai" && civitaiSite === "com" ? "civitai-com" : source;
         let {filters,library} = savedPreferences(source);
         let draft = {}, cursor = null, options = {}, records = [], page = 1, totalResults = null;
         let chosen = null, currentVersion = null, currentFile = null, destination = "", destinations = [], canChooseFolder = false;
@@ -406,8 +409,14 @@
         const toolbar = el("div","toolbar"), searchForm = el("form", "search");
         const sourceName = key => key === "archive" ? t("CivArchive (archive)","CivArchive（アーカイブ）") :
             key === "openmodeldb" ? t("OpenModelDB (upscalers)","OpenModelDB（アップスケーラー）") : sources[key];
-        const sourceControl = select(Object.keys(sources).map(key => [key,sourceName(key)]), source, t("Source","取得元"), value => {
-            source = value;
+        const sourceChoices = [["civitai","Civitai Red"],["civitai-com","Civitai.com"],
+            ...Object.keys(sources).filter(key=>key!=="civitai").map(key=>[key,sourceName(key)])];
+        const sourceControl = select(sourceChoices, providerChoice(), t("Source","取得元"), value => {
+            if (value === "civitai" || value === "civitai-com") {
+                civitaiSite = value === "civitai-com" ? "com" : "red";
+                save(civitaiSiteKey,civitaiSite);
+            }
+            source = value === "civitai-com" ? "civitai" : value;
             ({filters,library} = clone(sessionPreferences.get(source) || savedPreferences(source)));
             save(sourceKey,source);
             saveShared({source});
@@ -415,9 +424,9 @@
         });
         const searchInput = el("input"); searchInput.type = "search";
         searchInput.value = filters.q || "";
-        searchInput.placeholder = t("Search models or paste a URL","モデル名・URLを検索");
+        searchInput.placeholder = t("Search models by name","モデル名で検索");
         searchInput.setAttribute("aria-label", searchInput.placeholder);
-        searchInput.title = t("Search by model name or paste a model URL","モデル名で検索するか、モデルページのURLを貼り付けます");
+        searchInput.title = t("Search by model name","モデル名で検索します");
         const searchButton = el("button",null,t("Search","検索")); searchButton.type = "submit";
         searchButton.title = t("Search using the selected filters","選択中のフィルターで検索します");
         const reload = button("↻",()=>{
@@ -564,6 +573,7 @@
             const labels = [];
             for (const [key, val] of Object.entries(normalizeFilters(filters))) {
                 if (["q","sort"].includes(key) || !fieldNames[key]) continue;
+                if (key === "mature" && source === "civitai") continue;
                 for (const item of (Array.isArray(val) ? val : [val])) labels.push([key,item]);
             }
             if (library !== "all") labels.push(["library",library]);
@@ -988,7 +998,12 @@
                 let data, needMore;
                 do {
                     requestedCursors.add(cursor);
-                    data=await api("search",{source,filters:normalizeFilters({...filters,sort:sortValue()}),cursor},true);
+                    const query=normalizeFilters({...filters,sort:sortValue()});
+                    if(source==="civitai") {
+                        delete query.mature;
+                        query.site=civitaiSite;
+                    }
+                    data=await api("search",{source,filters:query,cursor},true);
                     if(serial!==searchSerial)return;
                     for(const item of data.items||[]) unique.set(pageId(item),item);
                     records=Array.from(unique.values());
@@ -1050,6 +1065,7 @@
                 const params={source:provider,id:item.id};
                 if(entry && provider==="archive")params.id=String(item.id).split("/")[0]+"/"+entry.versionId;
                 if(entry && ["civitai","hf"].includes(provider))params.version=entry.versionId;
+                if(provider==="civitai" && item.site)params.site=item.site;
                 if(!entry && provider==="civitai" && item.preferredVersion)params.version=item.preferredVersion;
                 let data=await api("detail",params);
                 if(serial!==detailSerial)return;
@@ -1057,7 +1073,7 @@
                 if(entry && !version)throw new Error(t("The recorded version is unavailable.","履歴のバージョンを取得できません。"));
                 if(!entry && provider==="civitai" && version && !version.detailLoaded) {
                     const id=String(version.id);
-                    data=await api("detail",{source:provider,id:item.id,version:id});
+                    data=await api("detail",{...params,version:id});
                     if(serial!==detailSerial)return;
                     version=data.versions?.find(v=>String(v.id)===id) || null;
                 }
@@ -1119,6 +1135,7 @@
                 starting=true;updateFileActions();
                 try {
                     const params=provider==="archive"?{source:provider,id:v.detailId}:{source:provider,id:chosen.id,version:id};
+                    if(provider==="civitai" && chosen.site)params.site=chosen.site;
                     const model=await api("detail",params);
                     if(serial!==detailSerial)return;
                     next=model.versions?.find(ver=>String(ver.id)===id) || model.versions?.find(ver=>ver.detailLoaded) || model.versions?.[0];
@@ -1513,6 +1530,7 @@
             const serial=detailSerial;
             const provider=detailSource();
             const payload={source:provider,modelId:chosen.id,versionId:currentVersion.id,fileId:currentFile.id,destination};
+            if(provider==="civitai" && chosen.site)payload.site=chosen.site;
             starting=true;updateFileActions();
             try {
                 const job=await api("download",payload,true);
@@ -1736,7 +1754,7 @@
             }
             if (Object.hasOwn(sources,values.source) && !pendingPreferences.source) {
                 source = values.source;
-                sourceControl.value = source;
+                sourceControl.value = providerChoice();
                 save(sourceKey,source);
             } else if (!values.source && getSaved(sourceKey)) missing.source = source;
             ({filters,library} = clone(sessionPreferences.get(source) || savedPreferences(source)));

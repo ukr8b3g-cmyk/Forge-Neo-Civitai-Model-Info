@@ -32,6 +32,7 @@ class Search(BaseModel):
 
 class Download(BaseModel):
     source: Source
+    site: Literal['red', 'com'] | None = None
     modelId: str = Field(min_length=1, max_length=512)
     versionId: str = Field(min_length=1, max_length=512)
     fileId: str = Field(min_length=1, max_length=2048)
@@ -122,9 +123,11 @@ def local_or_authenticated(request, app):
         raise HTTPException(403, '共有サーバーでファイルを保存するには認証を設定してください。')
 
 
-def detail(source, model_id, token, version=None):
+def detail(source, model_id, token, version=None, site=None):
     if source in browser_catalogs.SOURCES:
         return browser_catalogs.detail(source, model_id)
+    if source == 'civitai' and site:
+        return browser_providers.detail(source, model_id, token, version, site=site)
     if version:
         return browser_providers.detail(source, model_id, token, version)
     return browser_providers.detail(source, model_id, token)
@@ -204,8 +207,8 @@ def browser_router(root, token, app):
         return result
 
     @router.get('/detail')
-    def show(source: Source, id: str, version: str = '', versionId: str = ''):
-        model = endpoint(detail, source, id, token(), version or versionId)
+    def show(source: Source, id: str, version: str = '', versionId: str = '', site: Literal['red', 'com'] | None = None):
+        model = endpoint(detail, source, id, token(), version or versionId, site)
         downloads.decorate([model], deep=True, version_id=version or versionId)
         return model
 
@@ -225,7 +228,7 @@ def browser_router(root, token, app):
     def download(body: Download, request: Request):
         local_or_authenticated(request, app)
         return endpoint(downloads.enqueue, body.source, body.modelId, body.versionId,
-                        body.fileId, body.destination)
+                        body.fileId, body.destination, body.site)
 
     @router.post('/cancel')
     def cancel(body: Job, request: Request):

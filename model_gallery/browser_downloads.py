@@ -594,14 +594,18 @@ class DownloadManager:
                 model['installState'] = 'unknown'
         return models
 
-    def enqueue(self, source, modelId, versionId, fileId, destination):
+    def enqueue(self, source, modelId, versionId, fileId, destination, site=None):
         if source not in {'civitai', 'hf', 'archive', 'openmodeldb'}:
             raise civitai.GalleryError('対応していない取得元です。')
         model_id, version_id, file_id = map(str, (modelId, versionId, fileId))
         token = self.token_callback() if source == 'civitai' else ''
         # A changed HEAD must never substitute a different HF revision for the selected weights.
-        model = (self.detail_callback(source, model_id, token, version_id) if source in ('hf', 'civitai')
-                 else self.detail_callback(source, model_id, token))
+        if source == 'civitai' and site in ('red', 'com'):
+            model = self.detail_callback(source, model_id, token, version_id, site=site)
+        elif source in ('hf', 'civitai'):
+            model = self.detail_callback(source, model_id, token, version_id)
+        else:
+            model = self.detail_callback(source, model_id, token)
         if str(model.get('id')) != model_id:
             raise civitai.GalleryError('モデル情報が変更されました。詳細を開き直してください。', 409)
         version = next((v for v in model.get('versions', ()) if str(v.get('id')) == version_id), None)
@@ -726,7 +730,7 @@ class DownloadManager:
                 # Use the gallery's saved key on official Civitai download requests,
                 # including links to this endpoint listed by another catalog.
                 target = urlsplit(url)
-                if (origin == 'civitai' and target.hostname in ('civitai.com', 'www.civitai.com')
+                if (origin == 'civitai' and target.hostname in ('civitai.com', 'www.civitai.com', 'civitai.red')
                         and target.path.startswith('/api/download/models/')):
                     token = self.token_callback()
                     if token:

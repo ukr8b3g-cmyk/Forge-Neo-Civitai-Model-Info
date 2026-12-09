@@ -164,12 +164,13 @@ def version_id(value):
 
 
 API = 'https://civitai.com/api/v1/'
+RED_API = 'https://civitai.red/api/v1/'
 IMAGE_HOSTS = {'image.civitai.com', 'image.civitai.green', 'images.civitai.com', 'blobs-b2.civitai.com'}
 
 
-def request_json(client, endpoint, token, **params):
+def request_json(client, endpoint, token, *, site='com', **params):
     headers = {'Authorization': 'Bearer ' + token} if token else {}
-    response = client.get(API + endpoint, headers=headers, params=params)
+    response = client.get((RED_API if site == 'red' else API) + endpoint, headers=headers, params=params)
     messages = {401: 'APIキーを確認してください。', 403: 'このモデルの情報を取得する権限がありません。',
                 404: 'Civitaiで一致するバージョンが見つかりません。', 429: 'Civitaiの利用制限に達しました。時間を置いて再試行してください。'}
     if not response.is_success:
