@@ -382,6 +382,7 @@
         let pageSize = pageSizes[0];
         try {const saved=Number(localStorage.getItem("fmg.browser.pageSize"));if(validCount(saved))pageSize=saved;} catch {}
         let searchSerial = 0, detailSerial = 0, destSerial = 0, searching = false, starting = false;
+        let pendingDestination = null;
         let jobs = [], jobPolling = false, pollRequested = false, pollTimer = 0, panel = "", trigger = null;
         const sessionPreferences = new Map();
         const marks = new Map(), markViews = new Map();
@@ -1177,8 +1178,16 @@
             return file?.type === "VAE" ? file.type : (chosen?.type || "");
         }
         async function loadDestinations(serial) {
-            const request=++destSerial, kind=destinationType(currentFile);
-            if (!currentFile) return false;
+            const kind=destinationType(currentFile);
+            if (!currentFile || currentFile.installed) {
+                destSerial++;
+                pendingDestination=null;
+                return false;
+            }
+            if(pendingDestination?.serial===serial && pendingDestination.kind===kind)return false;
+            const request=++destSerial;
+            const pending={serial,kind};
+            pendingDestination=pending;
             try {
                 const data=await api("destinations",{type:kind});
                 if(serial!==detailSerial || request!==destSerial)return false;
@@ -1188,6 +1197,8 @@
             } catch(err) {
                 if(serial===detailSerial && request===destSerial)detailNote(err.message);
                 return false;
+            } finally {
+                if(pendingDestination===pending)pendingDestination=null;
             }
         }
         async function setVersion(id) {
@@ -1220,7 +1231,12 @@
         }
         function chooseFile(id) {
             const previous=currentFile; currentFile=(currentVersion?.files || []).find(f=>String(f.id)===id) || null;
-            if(destinationType(previous)!==destinationType(currentFile)){destination="";destinations=[];canChooseFolder=false;loadDestinations(detailSerial);}
+            if(destinationType(previous)!==destinationType(currentFile)){
+                destination="";destinations=[];canChooseFolder=false;
+                loadDestinations(detailSerial);
+            } else if(previous?.installed && !currentFile?.installed && !destinations.length) {
+                loadDestinations(detailSerial);
+            }
             drawFileSelection();drawFileIdentifiers();updateFileActions();drawTransfer();
         }
         function fileText(f) {
@@ -1671,8 +1687,9 @@
         function openHistoryEntry(entry,actionId) {
             if(panel==="jobs") historyScroll=side.scrollTop;
             const id=entry.modelId;
-            const url=entry.source==="civitai" ? "https://civitai.com/models/"+encodeURIComponent(id)+"?modelVersionId="+encodeURIComponent(entry.versionId) : "";
-            openModel({id,name:entry.name || entry.filename,url},queueButton,false,{...entry,id:actionId,originalEntry:entry});
+            const domain=entry.site==="com" ? "civitai.com" : "civitai.red";
+            const url=entry.source==="civitai" ? "https://"+domain+"/models/"+encodeURIComponent(id)+"?modelVersionId="+encodeURIComponent(entry.versionId) : "";
+            openModel({id,name:entry.name || entry.filename,url,site:entry.site},queueButton,false,{...entry,id:actionId,originalEntry:entry});
         }
         function historyTitle(entry,actionId) {
             const label=entry.name || entry.filename || String(entry.modelId || entry.id);
@@ -1725,7 +1742,7 @@
         async function jobAction(job, action) {
             try {
                 if(action==="cancel") await api("cancel",{id:job.id},true);
-                else await api("download",{source:job.source,modelId:job.modelId,versionId:job.versionId,fileId:job.fileId,destination:job.destination},true);
+                else await api("download",{source:job.source,modelId:job.modelId,versionId:job.versionId,fileId:job.fileId,destination:job.destination,site:job.site},true);
                 await poll();
             } catch(err) {
                 const note=side.querySelector(".fmb-job-note");if(note)status(note,err.message);
@@ -1772,6 +1789,11 @@
             }
             side.append(region("job-note"));if(restore)Array.from(side.querySelectorAll("[data-action]")).find(b=>b.dataset.action===restore)?.focus({preventScroll:true});
         }
+        function jobPath(job) {
+            return job.destination && job.filename
+                ? job.destination.replace(/[\\/]+$/,"")+(job.destination.includes("\\")?"\\":"/")+job.filename
+                : "";
+        }
         function applyCompleted(job) {
             function apply(item,provider) {
                 if(!matchesJobModel(job,item,provider))return false;
@@ -1780,7 +1802,7 @@
                 item.installed=true;
                 if(ver){ver.installed=true;ver.installState="installed";}
                 if(ver===representativeVersion(item) || !modelState(item) || item.installState==="unknown")item.installState="installed";
-                if(file){file.installed=true;file.installState="installed";}
+                if(file){file.installed=true;file.installState="installed";file.localPath ||= jobPath(job);}
                 return true;
             }
             let dirty=false;for(const item of records)dirty=apply(item,source)||dirty;

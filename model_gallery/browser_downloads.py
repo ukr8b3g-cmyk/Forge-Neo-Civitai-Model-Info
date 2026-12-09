@@ -645,6 +645,8 @@ class DownloadManager:
                    'fileId': file_id, 'name': str(model.get('name') or filename), 'filename': filename,
                    'destination': str(folder), 'status': 'queued', 'received': 0,
                    'total': int(item.get('size') or 0), 'error': ''}
+            if source == 'civitai' and model.get('site') in ('red', 'com'):
+                job['site'] = model['site']
             with self.database() as db:
                 db.execute('INSERT OR REPLACE INTO preferred VALUES (?,?)', (kind_key(kind), str(folder)))
             self.records[job['id']] = job

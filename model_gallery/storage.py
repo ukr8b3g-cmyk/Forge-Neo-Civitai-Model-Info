@@ -152,13 +152,16 @@ def cover_path(model):
     return model.with_name(model.stem + '.preview.webp')
 
 
-def _read_examples(model, stamp, folder=None):
+def _read_examples(model, stamp, folder=None, *, verify_hash=True):
     path = folder / 'gallery.json' if folder is not None else examples_path(model)
     try:
         if (folder is not None and linked(folder)) or linked(path):
             return folder, {}
         state = json.loads(path.read_text(encoding='utf-8'))
-        if not isinstance(state, dict) or not matches_model(model, state.get('signature'), stamp, state.get('sha256')):
+        if not isinstance(state, dict):
+            return folder, {}
+        saved_stamp = state.get('signature')
+        if saved_stamp != stamp and (not verify_hash or not matches_model(model, saved_stamp, stamp, state.get('sha256'))):
             return folder, {}
         rows = state.get('images')
         if not isinstance(rows, list):
@@ -190,11 +193,11 @@ def image_exists(folder, key):
         return False
 
 
-def gallery_state(model, legacy, stamp):
-    files, state = _read_examples(model, stamp)
+def gallery_state(model, legacy, stamp, *, verify_hash=True):
+    files, state = _read_examples(model, stamp, verify_hash=verify_hash)
     if state:
         return files, state
-    files, state = _read_examples(model, stamp, legacy_examples_path(model))
+    files, state = _read_examples(model, stamp, legacy_examples_path(model), verify_hash=verify_hash)
     return (files, state) if state else (legacy, read_state(legacy, stamp))
 
 

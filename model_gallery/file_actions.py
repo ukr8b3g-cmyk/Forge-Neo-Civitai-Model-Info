@@ -37,12 +37,13 @@ def valid_directory(path, roots):
 
 def destinations(roots, current):
     found = {}
-    for root in roots:
+    current = current.resolve()
+    for root in dict.fromkeys(roots):
         for base, children, _ in os.walk(root):
             folder = Path(base)
             children[:] = sorted(name for name in children if not is_examples_folder(folder / name) and not linked(folder / name))
             physical = folder.resolve()
-            if physical != current.resolve():
+            if physical != current:
                 found.setdefault(physical, str(folder))
     return sorted(found.values(), key=str.casefold)
 

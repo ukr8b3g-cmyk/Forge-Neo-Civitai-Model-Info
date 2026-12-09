@@ -126,8 +126,15 @@ def local_or_authenticated(request, app):
 def detail(source, model_id, token, version=None, site=None):
     if source in browser_catalogs.SOURCES:
         return browser_catalogs.detail(source, model_id)
-    if source == 'civitai' and site:
-        return browser_providers.detail(source, model_id, token, version, site=site)
+    if source == 'civitai':
+        if site:
+            return browser_providers.detail(source, model_id, token, version, site=site)
+        try:
+            return browser_providers.detail(source, model_id, token, version, site='red')
+        except civitai.GalleryError as exc:
+            if exc.status != 404:
+                raise
+        return browser_providers.detail(source, model_id, token, version, site='com')
     if version:
         return browser_providers.detail(source, model_id, token, version)
     return browser_providers.detail(source, model_id, token)

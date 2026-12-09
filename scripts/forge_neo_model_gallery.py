@@ -312,7 +312,8 @@ def routes(demo, app):
         for card in cards:
             try:
                 _, _, model, folder = resolve(card.page, card.name)
-                _, state = gallery_state(model, folder, signature(model))
+                # A card grid refresh must not checksum multi-gigabyte weights.
+                _, state = gallery_state(model, folder, signature(model), verify_hash=False)
                 result.append({'count': len(state.get('images', [])), 'cover': bool(cover_status(model, state)),
                                'stamp': str((state.get('cover_stamp') or ['', ''])[-1])})
             except (HTTPException, OSError, ValueError):
