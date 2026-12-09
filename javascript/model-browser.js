@@ -148,7 +148,7 @@
         "Most Images":"作例数順", Newest:"新しい順", Oldest:"古い順", Relevancy:"関連度順",
         Trending:"トレンド順", "Recently Updated":"更新が新しい順", Top:"人気順", Name:"名前順",
         Day:"1日", Week:"1週間", Month:"1か月", Year:"1年", Trained:"学習済み", Merge:"マージ",
-        "Early Access":"早期アクセス", "Paid Access":"有料", "On Sale":"セール中", "Hide Paid":"有料を非表示",
+        "Paid Access":"有料", "On Sale":"セール中", "Hide Paid":"有料を非表示",
         "On-site Generation":"サイト内生成可", "Made On-site":"サイト内で作成", Featured:"注目モデル", Hidden:"非表示",
         Character:"キャラクター", Style:"スタイル", Concept:"コンセプト", Clothing:"衣装", "Base Model":"ベースモデル",
         Background:"背景", Tool:"ツール", Poses:"ポーズ", Assets:"素材", Vehicle:"乗り物", Buildings:"建物",
@@ -224,6 +224,30 @@
             control.setAttribute("aria-label",action);
             return control;
         }
+        function formatInfotext(recipe) {
+            const settings = {...recipe.settings};
+            const size = String(settings.Size ?? "").trim().match(/^(\d+)\s*[x×]\s*(\d+)$/i);
+            const dimensions = size?.slice(1) ?? [settings.Width, settings.Height];
+            if (dimensions.every(value => /^[1-9]\d*$/.test(value))) {
+                settings.Size = dimensions.join("x");
+                delete settings.Width;
+                delete settings.Height;
+            }
+            const params = Object.entries(settings).filter(([, value]) => value != null && String(value).trim());
+            const lines = [
+                recipe.prompt,
+                recipe.negativePrompt && "Negative prompt: " + recipe.negativePrompt
+            ].filter(Boolean);
+            // Forge/A1111 treats a final line with fewer than three settings as prompt text.
+            // Partial settings are still available from the generation settings copy buttons.
+            if (params.length >= 3) {
+                lines.push(params.map(([key, value]) => {
+                    const text = String(value);
+                    return key + ": " + (/[,:"\r\n]/.test(text) ? JSON.stringify(text) : text);
+                }).join(", "));
+            }
+            return lines.join("\n");
+        }
         function addExample(info, heading, recipe) {
             heading.querySelector("button")?.remove();
             if (!recipe || !Object.keys(recipe).length) {
@@ -232,17 +256,13 @@
             }
             const section = el("section","recipe");
             const resources=recipe.resources||[], params=Object.entries(recipe.settings || {});
-            const resourceText=row=>[row.name,row.version,row.type,row.weight].filter(Boolean).join(" · ");
             const allParams=params.map(([key,value])=>key+": "+value).join(", ");
-            const allData=[
-                resources.length ? t("Resources used","使用リソース")+"\n"+resources.map(resourceText).join("\n") : "",
-                recipe.prompt ? t("Prompt","プロンプト")+"\n"+recipe.prompt : "",
-                recipe.negativePrompt ? t("Negative prompt","ネガティブプロンプト")+"\n"+recipe.negativePrompt : "",
-                allParams
-            ].filter(Boolean).join("\n\n");
-            const copyAll=copyButton(t("Copy all","すべてコピー"),t("all generation data","生成データすべて"),allData,"recipe-copy");
-            copyAll.addEventListener("click",event=>{event.preventDefault();event.stopPropagation();});
-            heading.append(copyAll);
+            const allData = formatInfotext(recipe);
+            if (allData) {
+                const copyAll = copyButton(t("Copy all","すべてコピー"),t("all generation data","生成データすべて"),allData,"recipe-copy");
+                copyAll.addEventListener("click",event=>{event.preventDefault();event.stopPropagation();});
+                heading.append(copyAll);
+            }
             if(resources.length){
                 const list=el("ul","recipe-resources");
                 for(const resource of resources){
@@ -610,14 +630,24 @@
             s.hidden = !sorts.length; sortSlot.replaceChildren(s);
             own.value = library; drawCategories(); drawApplied();
         }
+        function keepCardVisible(opener) {
+            const card=opener?.closest(".fmb-card");
+            if(!card?.isConnected)return;
+            const bounds=card.getBoundingClientRect();
+            if(bounds.bottom<=0 || bounds.top>=window.innerHeight)card.scrollIntoView({block:"nearest",inline:"nearest"});
+        }
         function closePanel(focus = true) {
             if (!panel) return;
+            const wasDetail=panel==="detail";
             panel = ""; chosen = null; historyEntry=null; detailSerial++; destSerial++;
             side.hidden = true; side.replaceChildren(); delete layout.dataset.panel;
             side.removeAttribute("tabindex");
             filterButton.setAttribute("aria-expanded","false"); queueButton.setAttribute("aria-expanded","false");
             for (const b of grid.querySelectorAll("[aria-expanded='true']")) b.setAttribute("aria-expanded","false");
-            if (focus && trigger?.isConnected) trigger.focus({preventScroll:true});
+            if (focus && trigger?.isConnected) {
+                if(wasDetail)keepCardVisible(trigger);
+                trigger.focus({preventScroll:true});
+            }
             trigger = null;
         }
         function openPanel(name, opener) {
@@ -787,6 +817,34 @@
             if (!state) return null;
             const n=el("span","owned",t(...installLabels[state]));n.dataset.state=state;return n;
         }
+        function earlyAccessActive(version) {
+            const ends=Date.parse(version?.earlyAccessUntil);
+            return Number.isFinite(ends) ? ends>Date.now() : version?.earlyAccess===true;
+        }
+        function earlyAccessBadge() {
+            return el("span","early-access","Early Access");
+        }
+        function earlyAccessSchedule(until) {
+            const ends=downloadDate(until);
+            if(!ends)return "";
+            const deadline=t("Scheduled to end","終了予定")+" "+ends;
+            const remaining=Date.parse(until)-Date.now();
+            if(remaining<=0)return deadline;
+            const minutes=Math.ceil(remaining/60000);
+            const days=Math.floor(minutes/1440), hours=Math.floor(minutes/60)%24;
+            const parts=days ? [["day",days],["hour",hours]] : [["hour",hours],["minute",minutes%60]];
+            const locale=language()?"ja-JP":"en-US";
+            const duration=parts.filter(([,value])=>value).map(([unit,value])=>
+                new Intl.NumberFormat(locale,{style:"unit",unit,unitDisplay:"narrow"}).format(value)).join(" ");
+            return deadline+" · "+t(duration+" remaining","残り "+duration);
+        }
+        function earlyAccessStatus(until) {
+            const row=el("div","early-access-status");
+            row.append(earlyAccessBadge());
+            const schedule=earlyAccessSchedule(until);
+            if(schedule)row.append(el("span","muted",schedule));
+            return row;
+        }
         function pageId(item) { return String(item.id); }
         let externalFallback = null;
         function createPaging(top) {
@@ -955,6 +1013,11 @@
                 for(const value of [typeNames[item.type]||item.type,representative?.base || item.base]) {
                     if(value) chips.append(el("span",null,value));
                 }
+                if(earlyAccessActive(representative)){
+                    const access=earlyAccessBadge();
+                    access.title=earlyAccessSchedule(representative.earlyAccessUntil) || access.textContent;
+                    chips.prepend(access);
+                }
                 const text=el("div","card-text");text.append(el("strong",null,item.name));
                 if(item.author) text.append(el("span","author",item.author));
                 open.append(pic,chips,text);card.append(open);
@@ -1060,6 +1123,9 @@
             chosen=item;const serial=++detailSerial;
             side.replaceChildren(header(item.name),el("p","muted",t("Loading details…","詳細を読み込み中…")));
             side.scrollTop=0;
+            if(!entry && opener?.closest(".fmb-card"))keepCardVisible(opener);
+            const headingBounds=side.firstElementChild.getBoundingClientRect();
+            if(headingBounds.top<0 || headingBounds.bottom>window.innerHeight)side.scrollIntoView({block:"start",inline:"nearest"});
             side.querySelector("button")?.focus({preventScroll:true});
             try {
                 const params={source:provider,id:item.id};
@@ -1364,12 +1430,13 @@
                 if(!currentVersion)names.unshift(["",t("Choose a version","バージョンを選択")]);
                 const label=el("label","line",text);label.append(select(names,String(currentVersion?.id??""),text,setVersion));filesBody.append(label);
             }
+            if(earlyAccessActive(currentVersion))filesBody.append(earlyAccessStatus(currentVersion.earlyAccessUntil));
             const filePick=el("div","file-pick"), fileActions=el("div","download-actions"), note=region("detail-status");
             filesBody.append(filePick,fileActions,el("div","transfer"),note);
             const identifiers=el("details","detail-group");
             identifiers.append(el("summary",null,t("Identifiers","識別子")),el("div","file-identifiers"));
             overview.append(identifiers);
-            info.append(filesGroup,generationGroup,notes);content.append(info);side.append(content);
+            info.append(filesGroup,notes,generationGroup);content.append(info);side.append(content);
             renderPreview();
             if(samples.length>1)revealGallerySelection=drawGallery(samples,renderPreview);
             drawFileSelection();drawFileIdentifiers();updateFileActions();drawTransfer();
@@ -1464,8 +1531,15 @@
             if(active || job.status==="completed")slot.append(bar);
             slot.append(el("span",null,[label,jobProgress(job)].filter(Boolean).join(" · ")));
             showAssetWarnings(slot,job);
-            if(job.error)slot.append(el("span","error",window.fmgLocale.message(job.error)));
-            appendCredentialAction(slot,job.errorProvider ?? job.source,job.errorStatus);
+            showJobError(slot,job);
+        }
+        function showJobError(node,job) {
+            if(job.errorReason==="earlyAccess"){
+                node.append(earlyAccessStatus(job.earlyAccessUntil));
+                return;
+            }
+            if(job.error)node.append(el("span","error",window.fmgLocale.message(job.error)));
+            appendCredentialAction(node,job.errorProvider ?? job.source,job.errorStatus);
         }
         function folderPicker(actions) {
             const box=el("details","folder-picker"), summary=el("summary",null,t("Other folder / New folder","別のフォルダー・新規フォルダー"));
@@ -1519,11 +1593,20 @@
             control.title=destinations.find(item=>item.id===destination)?.label || t("Choose the download folder","ダウンロード先のフォルダーを選びます");
             label.append(control);actions.append(label);
             if(canChooseFolder)folderPicker(actions);
+            actions.append(button("",startDownload,"primary"));
+            updateDownloadButton();
+        }
+        function updateDownloadButton() {
+            const dl=side.querySelector(".fmb-download-actions > .fmb-primary");
+            if(!dl || !currentFile)return;
             const job=activeJobForFile();
-            const dl=button(job?t(...jobLabels[job.status]):[t("Download","ダウンロード"),bytes(currentFile.size)].filter(Boolean).join("  "),startDownload,"primary");
-            dl.title=destination ? t("Download the selected file to this folder","選択したファイルをこのフォルダーに保存します") :
+            const label=currentFile.installed ? t("Downloaded","ダウンロード済み") :
+                job ? t(...jobLabels[job.status]) : [t("Download","ダウンロード"),bytes(currentFile.size)].filter(Boolean).join("  ");
+            dl.textContent=label;
+            dl.title=currentFile.installed ? label : destination ?
+                t("Download the selected file to this folder","選択したファイルをこのフォルダーに保存します") :
                 t("Choose a destination to download","ダウンロードするには保存先を選びます");
-            dl.disabled=!destination || starting || !!job;actions.append(dl);
+            dl.disabled=currentFile.installed || !destination || starting || !!job;
         }
         async function startDownload() {
             if(starting || !currentFile || currentFile.installed || !destination)return;
@@ -1531,7 +1614,7 @@
             const provider=detailSource();
             const payload={source:provider,modelId:chosen.id,versionId:currentVersion.id,fileId:currentFile.id,destination};
             if(provider==="civitai" && chosen.site)payload.site=chosen.site;
-            starting=true;updateFileActions();
+            starting=true;updateDownloadButton();
             try {
                 const job=await api("download",payload,true);
                 jobs=[job,...jobs.filter(j=>j.id!==job.id)];
@@ -1543,7 +1626,7 @@
                     appendCredentialAction(side.querySelector(".fmb-detail-status"),provider,err.status);
                 }
             }
-            finally{if(serial===detailSerial){starting=false;updateFileActions();}}
+            finally{if(serial===detailSerial){starting=false;updateDownloadButton();}}
         }
 
         function jobProgress(job) {
@@ -1678,8 +1761,7 @@
                     if(job.total>0){bar.max=job.total;bar.value=job.received || 0;}row.append(bar);
                 }
                 showAssetWarnings(row,job);
-                if(job.error)row.append(el("p","error",window.fmgLocale.message(job.error)));
-                appendCredentialAction(row,job.errorProvider ?? job.source,job.errorStatus);
+                showJobError(row,job);
                 const active=["queued","downloading","saving_assets"].includes(job.status);
                 if((active && job.status!=="saving_assets") || ["failed","cancelled"].includes(job.status)){
                     const action=active?"cancel":"retry";
@@ -1726,7 +1808,10 @@
                 const running=jobs.filter(j=>["queued","downloading","saving_assets"].includes(j.status)).length;
                 queueButton.textContent=t("Downloads","ダウンロード履歴")+(running?" ("+running+")":"");
                 if(panel==="jobs" && historyMode==="local" && changed)drawJobs();
-                else if(panel==="detail" && !side.querySelector(".fmb-folder-picker[open]") && !side.contains(document.activeElement?.closest("select")))updateFileActions();
+                else if(panel==="detail"){
+                    if(side.querySelector(".fmb-folder-picker[open]") || side.contains(document.activeElement?.closest("select")))updateDownloadButton();
+                    else updateFileActions();
+                }
             } catch(err) {
                 if(!pollRequested){
                     const note=side.querySelector(".fmb-job-note");if(note)status(note,err.message);

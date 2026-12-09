@@ -1,6 +1,6 @@
 [日本語の説明へ](#japanese)
 
-# Civitai Model Info 0.9.1 for Forge Neo and reForge
+# Civitai Model Info 0.9.2 for Forge Neo and reForge
 
 ![Model Browser with LoRA and MOSS Image filters applied](docs/images/model-browser.webp)
 
@@ -36,7 +36,9 @@ Open **Filters** to select a model type, search for a base model, or narrow the 
 
 The default page size is 16. Enter your own number in **Results** or choose a preset. The thumbnail slider changes card size. Use the star to mark a favorite and the adjacent color selector to label it independently.
 
-Click a card, choose the **Version**, **File**, and **Destination**, then select **Download**. **Other folder / New folder** lets you choose or create a folder when accessing Forge from the same PC. The progress bar shows the transfer. Use the arrows in the header to move through models in the current list.
+Click a card, choose the **Version**, **File**, and **Destination**, then select **Download**. **Other folder / New folder** lets you choose or create a folder when accessing Forge from the same PC. The progress bar shows the transfer. Use the arrows in the header to move through models in the current list. On wide screens, details stay visible as you scroll the list.
+
+Civitai versions marked **Early Access** show the scheduled end time and time remaining when available. Download availability depends on your Civitai account.
 
 ![Version, file, destination, and download button alongside the selected example](docs/images/model-detail.webp)
 
@@ -44,7 +46,7 @@ The browser saves the weights and a matching `.metadata.json` file in the destin
 
 To use the model in another installation, copy the weights, the matching `.preview.webp` and `.metadata.json` files, and the `<model filename>.examples/` folder together. Each example is a WebP image at quality 80. The folder also holds `gallery.json`, which associates the images with their generation data. The WebP files can be opened directly, and this extension reads the examples and prompts from the copied folder.
 
-The image above shows **Generation data** and **Model information** expanded. Both start collapsed. Select an example to see the prompt and settings shared with that image. Copy the prompt, negative prompt, trigger words, or an individual value such as the seed. **Send to txt2img** and **Send to img2img** fill the prompt fields. Click the main image to fit it to the window and use the arrows to browse examples.
+The image above shows **Generation data** and **Model information** expanded. Both start collapsed. Select an example to see the prompt and settings shared with that image. Use **Copy all** to copy the prompt and available generation settings in Forge/A1111 infotext format. The prompt, negative prompt, trigger words, and individual values such as the seed can also be copied separately. **Send to txt2img** and **Send to img2img** fill the prompt fields. Click the main image to fit it to the window and use the arrows to browse examples.
 
 ### Reopen a download
 
@@ -68,7 +70,7 @@ For a whole folder, open **Model Browser → Options → Bulk fetch**, choose th
 
 ![モデルブラウザでLoRAとMOSS Imageを絞り込んだ一覧](docs/images/model-browser.webp)
 
-**Civitai Model Info** （0.9.1）は、Forge NeoとreForgeでモデルを探し、バージョンを選んでダウンロードし、作例のプロンプトを再利用できる拡張機能です。オンラインのモデルは上部の「モデルブラウザ」から、PCにあるモデルは各カードの「モデル詳細」から開きます。
+**Civitai Model Info** （0.9.2）は、Forge NeoとreForgeでモデルを探し、バージョンを選んでダウンロードし、作例のプロンプトを再利用できる拡張機能です。オンラインのモデルは上部の「モデルブラウザ」から、PCにあるモデルは各カードの「モデル詳細」から開きます。
 
 **Civitai APIキーの登録を強くおすすめします。** 公開モデルの検索はキーなしでも使えます。キーを登録すると、Civitaiアカウントのダウンロード履歴を表示でき、ログインが必要なモデルもアカウントの権限の範囲でダウンロードできます。
 
@@ -100,7 +102,9 @@ For a whole folder, open **Model Browser → Options → Bulk fetch**, choose th
 
 一覧は初期状態で16件ずつ表示します。「表示件数」は直接入力または候補から変更できます。サムネイルの大きさはスライダーで調整できます。カードの星でお気に入りに登録し、隣のボタンで色を付けられます。
 
-カードをクリックし、**バージョン・ファイル・保存先**を選んで「ダウンロード」を押します。同じPCからForgeを開いている場合は「別のフォルダー・新規フォルダー」も使えます。進み具合はプログレスバーで確認できます。上部の矢印で、一覧の前後のモデルに移動します。
+カードをクリックし、**バージョン・ファイル・保存先**を選んで「ダウンロード」を押します。同じPCからForgeを開いている場合は「別のフォルダー・新規フォルダー」も使えます。進み具合はプログレスバーで確認できます。上部の矢印で、一覧の前後のモデルに移動します。画面幅に余裕がある場合は、一覧をスクロールしても右側に詳細を表示します。
+
+対象バージョンには **Early Access** と表示します。Civitaiから期限を取得できる場合は、終了予定日時と残り時間も確認できます。ダウンロードできるかどうかはCivitaiアカウントの利用権限に従います。
 
 ![バージョン、ファイル、保存先を選ぶモデル詳細画面](docs/images/model-detail.webp)
 
@@ -108,7 +112,7 @@ For a whole folder, open **Model Browser → Options → Bulk fetch**, choose th
 
 別の環境で使うときは、モデル本体と、対応する `.preview.webp`、`.metadata.json`、`<モデルのファイル名>.examples/` フォルダーをまとめてコピーします。作例はWebP品質80の画像として直接開けます。この拡張の「モデル詳細」では、同じフォルダーの `gallery.json` を使って各画像のプロンプトなども表示します。
 
-「生成データ」と「モデル情報」は初期状態では閉じています。見たい作例を選んで「生成データ」を開くと、その画像に記録されたプロンプトや設定を確認できます。プロンプト、ネガティブプロンプト、トリガーワード、シードなどは個別にコピーできます。「txt2imgへ送る」「img2imgへ送る」でプロンプト欄に転送できます。メイン画像をクリックすると画面内に収まる大きさで拡大され、矢印で次の作例に進めます。
+「生成データ」と「モデル情報」は初期状態では閉じています。見たい作例を選んで「生成データ」を開くと、その画像に記録されたプロンプトや設定を確認できます。「すべてコピー」では、プロンプトと取得できた生成設定をForge／A1111の形式でコピーできます。プロンプト、ネガティブプロンプト、トリガーワード、シードなどは個別にもコピーできます。「txt2imgへ送る」「img2imgへ送る」でプロンプト欄に転送できます。メイン画像をクリックすると画面内に収まる大きさで拡大され、矢印で次の作例に進めます。
 
 ### ダウンロード履歴から開き直す
 

@@ -32,6 +32,12 @@ CIVITAI_HOSTS = {'civitai.com', 'www.civitai.com', 'civitai.red', 'civitai.green
 ACTIVE = {'queued', 'downloading', 'saving_assets'}
 
 
+class EarlyAccessError(civitai.GalleryError):
+    def __init__(self, deadline):
+        super().__init__('Early Access', 403)
+        self.deadline = deadline if isinstance(deadline, str) else ''
+
+
 def valid_weight_name(value):
     name = str(value or '')
     path = PureWindowsPath(name)
@@ -713,6 +719,8 @@ class DownloadManager:
                         job.update(status='completed', assetWarnings=['incomplete'])
                     elif job['status'] != 'cancelled':
                         job.update(status='failed', error=error, errorStatus=error_status)
+                        if isinstance(exc, EarlyAccessError):
+                            job.update(errorReason='earlyAccess', earlyAccessUntil=exc.deadline)
                         if error_status in (401, 403):
                             job['errorProvider'] = download_origin(job['source'], item['url'])
 
@@ -744,6 +752,14 @@ class DownloadManager:
                         if not redirect_allowed(origin, url):
                             raise civitai.GalleryError('対応していない配布先です。配布元ページを確認してください。')
                         continue
+                    if (response.status_code == 403 and origin == 'civitai' and target.hostname in CIVITAI_HOSTS
+                            and 'application/json' in response.headers.get('content-type', '').lower()):
+                        try:
+                            info = json.loads(next(response.iter_bytes(chunk_size=4096), b''))
+                        except (ValueError, httpx.HTTPError):
+                            info = None
+                        if isinstance(info, dict) and (info.get('error') == 'Early Access' or info.get('message') == 'Early Access'):
+                            raise EarlyAccessError(info.get('deadline'))
                     errors = {401: '認証が必要です。取得元のアクセス条件を確認してください。',
                               403: 'ダウンロードする権限がありません。配布元ページを確認してください。',
                               404: 'ファイルが見つかりません。配布元で公開状況を確認してください。',

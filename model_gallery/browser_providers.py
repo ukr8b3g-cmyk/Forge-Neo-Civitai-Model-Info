@@ -142,11 +142,16 @@ def _civ_model(data, site='com'):
         settings = version.get('settings') or version.get('usageTips') or {}
         words = version.get('trainedWords')
         triggers = [word for word in words if isinstance(word, str) and word.strip()] if isinstance(words, list) else []
+        paid = version.get('paidAccess')
+        timed = isinstance(paid, dict) and paid.get('permanent') is False
+        deadline = version.get('earlyAccessDeadline') or version.get('earlyAccessEndsAt') or (paid.get('endsAt') if timed else None)
         versions.append({'id': str(version['id']), 'name': version.get('name') or str(version['id']),
                          'base': version.get('baseModel') or '', 'image': cover.get('url', ''),
                          'example': previews[0]['example'] if previews else {}, 'previews': previews,
                          'description': plain_text(version.get('description')), 'triggers': triggers,
                          'publishedAt': version.get('publishedAt') or '', 'availability': version.get('availability') or '',
+                         'earlyAccess': timed or version.get('availability') == 'EarlyAccess',
+                         'earlyAccessUntil': deadline if isinstance(deadline, str) else '',
                          'downloads': stats.get('downloadCount'), 'likes': stats.get('thumbsUpCount'),
                          'reviews': stats.get('ratingCount'), 'rating': stats.get('rating'), 'air': version.get('air') or '',
                          'strength': settings.get('strength') if isinstance(settings, dict) else None,
