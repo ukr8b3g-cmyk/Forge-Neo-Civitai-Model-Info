@@ -8,7 +8,7 @@ from urllib.parse import parse_qs, urljoin, urlsplit
 import httpx
 from PIL import Image, ImageOps, UnidentifiedImageError
 
-from .storage import asset, atomic_write
+from .storage import image_exists, put_example
 
 
 WEBP_QUALITY = 80
@@ -239,14 +239,13 @@ def collect(client, version, token, folder, old, limit, quality):
         if key in seen:
             continue
         seen.add(key)
-        file = asset(folder, key)
-        if not file.is_file():
+        if not image_exists(folder, key):
             try:
                 data = fetch_image(client, url, quality)
             except (GalleryError, httpx.HTTPError, UnidentifiedImageError, OSError, Image.DecompressionBombError, ValueError):
                 skipped += 1
                 continue
-            atomic_write(file, data)
+            put_example(folder, key, data)
         meta = entry.get('meta') or previous.get(key, {}).get('meta') or {}
         if not meta and isinstance(image_id, int):
             try:

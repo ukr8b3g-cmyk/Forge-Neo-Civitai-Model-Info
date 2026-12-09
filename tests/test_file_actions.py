@@ -5,7 +5,8 @@ from pathlib import Path
 from unittest.mock import patch
 
 from model_gallery import file_actions as actions
-from model_gallery.storage import asset, examples_path, identity, read_state, signature, write_state
+from model_gallery.storage import (ExampleFiles, asset, examples_path, gallery_state, identity,
+                                   put_example, read_state, signature, write_examples, write_state)
 
 
 class FileActionsTests(unittest.TestCase):
@@ -79,14 +80,13 @@ class FileActionsTests(unittest.TestCase):
         self.assertFalse(self.cover.exists())
 
     def test_move_carries_model_examples_and_rolls_back_on_failure(self):
-        folder = examples_path(self.model)
+        folder = ExampleFiles(self.model)
         key = 'b' * 64
-        write_state(folder, {'signature': signature(self.model), 'images': [{'key': key}]})
-        asset(folder, key).write_bytes(b'sample')
+        put_example(folder, key, b'sample')
+        write_examples(self.model, folder, {'signature': signature(self.model), 'images': [{'key': key}]})
         self.files, _ = actions.inspect_files(self.model, self.roots, ['webp'])
         self.assertIn(asset(folder, key), self.files)
-        self.assertNotIn(str(folder), actions.destinations(self.roots, self.model.parent))
-        new_folder = examples_path(self.dest / self.model.name)
+        new_model = self.dest / self.model.name
         original = actions.move_file
         def fail_model(src, dst):
             if src == self.model:
@@ -95,10 +95,11 @@ class FileActionsTests(unittest.TestCase):
         with patch.object(actions, 'move_file', side_effect=fail_model), self.assertRaises(PermissionError):
             self.move(self.dest)
         self.assertTrue(asset(folder, key).is_file())
-        self.assertFalse(new_folder.exists())
+        self.assertFalse(examples_path(new_model).exists())
         self.move(self.dest)
+        new_folder, _ = gallery_state(new_model, self.dest / 'unused', signature(new_model))
         self.assertEqual(asset(new_folder, key).read_bytes(), b'sample')
-        self.assertFalse(folder.exists())
+        self.assertFalse(examples_path(self.model).exists())
 
     def test_unavailable_trash_preserves_source(self):
         import os

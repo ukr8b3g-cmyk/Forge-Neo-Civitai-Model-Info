@@ -8,8 +8,8 @@ from unittest.mock import patch
 
 from model_gallery import browser_assets, civitai
 from model_gallery.browser_downloads import DownloadManager
-from model_gallery.storage import (asset, cover_path, examples_path, gallery_state, prepare_examples,
-                                   share_example_data, signature, write_state)
+from model_gallery.storage import (ExampleFiles, asset, cover_path, examples_path, gallery_state, prepare_examples,
+                                   put_example, share_example_data, signature, write_state)
 
 
 class DownloadAssetsTests(unittest.TestCase):
@@ -18,12 +18,15 @@ class DownloadAssetsTests(unittest.TestCase):
             model = Path(directory) / 'sample.safetensors'
             cover = cover_path(model)
             cover.write_bytes(b'first')
-            folder = examples_path(model)
-            folder.mkdir()
+            folder = ExampleFiles(model)
             rows = [{'key': char * 64} for char in 'ab']
+            untouched = model.with_name('sample_0.webp')
+            untouched.write_bytes(b'user image')
+            for row, data in zip(rows, [b'other', b'first']):
+                put_example(folder, row['key'], data)
             images = [asset(folder, row['key']) for row in rows]
-            images[0].write_bytes(b'other')
-            images[1].write_bytes(b'first')
+            self.assertEqual(untouched.read_bytes(), b'user image')
+            self.assertEqual([p.name for p in images], ['sample_1.webp', 'sample_2.webp'])
             with patch('os.link', side_effect=OSError):
                 share_example_data(model, folder, rows)
             self.assertEqual([p.read_bytes() for p in images], [b'other', b'first'])
@@ -60,14 +63,20 @@ class DownloadAssetsTests(unittest.TestCase):
             with patch.object(browser_assets, 'fetch_preview', side_effect=[b'cover', b'another']) as fetch:
                 self.assertEqual(browser_assets.save(target, model, version, {'id': '4'}, sha, lambda: True, 2), [])
                 self.assertEqual([call.args[0] for call in fetch.call_args_list], urls[:2])
-            first_example = asset(examples_path(target), hashlib.sha256(urls[0].encode()).hexdigest())
+            folder, state = gallery_state(target, root / 'unused-cache', signature(target))
+            first_example = asset(folder, hashlib.sha256(urls[0].encode()).hexdigest())
+            self.assertEqual(first_example.name, 'sample_0.webp')
+            self.assertFalse(any(path.is_dir() for path in root.iterdir()))
             self.assertTrue(cover_path(target).samefile(first_example))
             destination = root / 'copied'
             destination.mkdir()
             copied = destination / target.name
             for file in (target, cover_path(target), target.with_suffix('.metadata.json')):
                 shutil.copy2(file, destination / file.name)
-            shutil.copytree(examples_path(target), examples_path(copied))
+            shutil.copy2(examples_path(target), examples_path(copied))
+            for row in state['images']:
+                source = asset(folder, row['key'])
+                shutil.copy2(source, destination / source.name)
             os.utime(copied, (10, 10))
             legacy = root / 'unused-cache'
             folder, state = gallery_state(copied, legacy, signature(copied))
@@ -91,11 +100,12 @@ class DownloadAssetsTests(unittest.TestCase):
             asset(legacy, key).write_bytes(b'preserved')
             self.assertEqual(gallery_state(model, legacy, stamp)[0], legacy)
             folder, state = prepare_examples(model, legacy, stamp)
-            self.assertEqual(folder, examples_path(model))
+            self.assertTrue(examples_path(model).is_file())
             self.assertEqual(state['images'][0]['meta']['prompt'], 'kept')
             self.assertEqual(asset(folder, key).read_bytes(), asset(legacy, key).read_bytes())
             self.assertTrue(asset(folder, key).samefile(asset(legacy, key)))
-            self.assertEqual(gallery_state(model, legacy, stamp)[0], folder)
+            reopened, _ = gallery_state(model, legacy, stamp)
+            self.assertEqual(asset(reopened, key), asset(folder, key))
 
     def test_transfer_and_retry_save_only_selected_version_sidecars(self):
         data = b'test weights'

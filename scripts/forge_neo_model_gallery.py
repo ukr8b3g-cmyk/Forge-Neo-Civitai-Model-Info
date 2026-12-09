@@ -20,7 +20,7 @@ from modules.options import OptionHTML
 from modules.paths_internal import data_path
 from model_gallery import browser_assets, civitai, file_actions, huggingface
 from model_gallery.storage import (GALLERY_LOCKS, asset, atomic_write, cover_path, gallery_lock_index,
-                                   gallery_state, identity, image_exists, prepare_examples, signature, write_examples)
+                                   gallery_state, identity, image_exists, prepare_examples, put_example, signature, write_examples)
 
 
 ROOT = Path(data_path).absolute() / 'model-gallery'
@@ -436,7 +436,7 @@ def routes(demo, app):
                 rows.append({'key':key,'local':True,'width':width,'height':height,
                              'meta':{dest:params[src] for src,dest in fields.items() if params.get(src) is not None}})
             if not image_exists(folder,key):
-                atomic_write(asset(folder,key),data)
+                put_example(folder,key,data)
             state.update(signature=stamp,images=rows)
             if not native_cover(page,item,model):
                 set_cover(page,item,model,folder,state,next(row for row in rows if row['key']==key))

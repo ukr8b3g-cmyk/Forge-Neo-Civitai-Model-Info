@@ -33,6 +33,50 @@ def gallery_lock_index(path):
 
 
 def examples_path(model):
+    return model.with_name(model.name + '.examples.json')
+
+
+class ExampleFiles:
+    def __init__(self, model, numbers=None):
+        self.model = model
+        self.numbers = dict(numbers or {})
+
+    def path(self, number):
+        return self.model.with_name(f'{self.model.stem}_{number}.webp')
+
+    def put(self, key, data, source=None):
+        if image_exists(self, key):
+            return
+        # Exclusive creation protects images from other tools and other installations.
+        number = 0
+        while True:
+            path = self.path(number)
+            number += 1
+            if os.path.lexists(path):
+                continue
+            try:
+                if source:
+                    try:
+                        os.link(source, path)
+                    except FileExistsError:
+                        raise
+                    except OSError:
+                        source = None
+                if not source:
+                    with path.open('xb') as out:
+                        try:
+                            out.write(data)
+                        except OSError:
+                            out.close()
+                            path.unlink(missing_ok=True)
+                            raise
+            except FileExistsError:
+                continue
+            self.numbers[key] = number - 1
+            return
+
+
+def legacy_examples_path(model):
     return model.with_name(model.name + EXAMPLES_SUFFIX)
 
 
@@ -89,68 +133,84 @@ def write_state(folder, state):
 def asset(folder, key):
     if not ASSET_KEY.fullmatch(key):
         raise ValueError('作例を特定できません。')
+    if isinstance(folder, ExampleFiles):
+        number = folder.numbers.get(key)
+        if number is None:
+            raise FileNotFoundError(key)
+        return folder.path(number)
     return folder / (key + '.webp')
+
+
+def put_example(folder, key, data):
+    if isinstance(folder, ExampleFiles):
+        folder.put(key, data)
+    else:
+        atomic_write(asset(folder, key), data)
 
 
 def cover_path(model):
     return model.with_name(model.stem + '.preview.webp')
 
 
-def read_examples(model, stamp):
-    folder = examples_path(model)
-    path = folder / 'gallery.json'
+def _read_examples(model, stamp, folder=None):
+    path = folder / 'gallery.json' if folder is not None else examples_path(model)
     try:
-        if linked(folder) or linked(path):
-            return {}
+        if (folder is not None and linked(folder)) or linked(path):
+            return folder, {}
         state = json.loads(path.read_text(encoding='utf-8'))
         if not isinstance(state, dict) or not matches_model(model, state.get('signature'), stamp, state.get('sha256')):
-            return {}
+            return folder, {}
         rows = state.get('images')
         if not isinstance(rows, list):
-            return {}
+            return folder, {}
+        if folder is None:
+            numbers = state.get('files')
+            if not isinstance(numbers, dict):
+                return folder, {}
+            folder = ExampleFiles(model, {key: value for key, value in numbers.items()
+                                         if ASSET_KEY.fullmatch(key) and type(value) is int and value >= 0})
         state['images'] = [row for row in rows if isinstance(row, dict)
                            and isinstance(row.get('key'), str) and ASSET_KEY.fullmatch(row['key'])
                            and image_exists(folder, row['key'])]
         state['signature'] = stamp
-        return state
+        return folder, state
     except (OSError, ValueError, RecursionError):
-        return {}
+        return folder, {}
+
+
+def read_examples(model, stamp):
+    return _read_examples(model, stamp)[1]
 
 
 def image_exists(folder, key):
-    path = asset(folder, key)
     try:
+        path = asset(folder, key)
         return path.is_file() and not linked(path)
     except FileNotFoundError:
         return False
 
 
 def gallery_state(model, legacy, stamp):
-    state = read_examples(model, stamp)
-    return (examples_path(model), state) if state else (legacy, read_state(legacy, stamp))
+    files, state = _read_examples(model, stamp)
+    if state:
+        return files, state
+    files, state = _read_examples(model, stamp, legacy_examples_path(model))
+    return (files, state) if state else (legacy, read_state(legacy, stamp))
 
 
 def prepare_examples(model, legacy, stamp):
-    folder = examples_path(model)
-    folder.mkdir(exist_ok=True)
-    if linked(folder):
-        raise OSError('The examples directory is a link')
-    state = read_examples(model, stamp)
+    if os.path.lexists(examples_path(model)) and linked(examples_path(model)):
+        raise OSError('The examples index is a link')
+    previous, state = gallery_state(model, legacy, stamp)
+    if isinstance(previous, ExampleFiles):
+        return previous, state
+    folder = ExampleFiles(model)
     if state:
-        return folder, state
-    state = read_state(legacy, stamp)
-    if state:
-        rows = [row for row in state.get('images', []) if image_exists(legacy, row['key'])]
+        rows = [row for row in state.get('images', []) if image_exists(previous, row['key'])]
         for row in rows:
             key = row['key']
-            if not image_exists(folder, key):
-                source, dest = asset(legacy, key), asset(folder, key)
-                try:
-                    os.link(source, dest)
-                except FileExistsError:
-                    pass
-                except OSError:
-                    atomic_write(dest, source.read_bytes())
+            source = asset(previous, key)
+            folder.put(key, source.read_bytes(), source)
         state = dict(state, images=rows)
         write_examples(model, folder, state)
     return folder, state
@@ -175,10 +235,14 @@ def share_example_data(model, folder, rows):
                 continue
             # Replace only the managed copy. A failed link leaves both files intact.
             try:
-                with tempfile.TemporaryDirectory(dir=folder) as temp:
-                    staged = Path(temp) / 'image.webp'
+                with tempfile.NamedTemporaryFile(dir=image.parent, delete=False) as temp:
+                    staged = Path(temp.name)
+                try:
+                    staged.unlink()
                     os.link(source, staged)
                     os.replace(staged, image)
+                finally:
+                    staged.unlink(missing_ok=True)
             except OSError:
                 pass
             break
@@ -192,4 +256,12 @@ def write_examples(model, folder, state):
     if signature(model) != state['signature']:
         raise OSError('The model changed while saving examples')
     share_example_data(model, folder, state.get('images', []))
-    write_state(folder, state)
+    if isinstance(folder, ExampleFiles):
+        state['files'] = {row['key']: folder.numbers[row['key']] for row in state.get('images', [])
+                          if image_exists(folder, row['key'])}
+        path = examples_path(model)
+        if os.path.lexists(path) and (linked(path) or not path.is_file()):
+            raise OSError('The examples index is not a regular file')
+        atomic_write(path, json.dumps(state, ensure_ascii=False, indent=2).encode('utf-8'))
+    else:
+        write_state(folder, state)

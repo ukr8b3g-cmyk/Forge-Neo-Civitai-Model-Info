@@ -8,7 +8,8 @@ import subprocess
 import tempfile
 from pathlib import Path
 
-from .storage import ASSET_KEY, cover_path, examples_path, identity, is_examples_folder, linked, read_state, signature, write_state
+from .storage import (ASSET_KEY, cover_path, examples_path, identity, is_examples_folder, legacy_examples_path,
+                      linked, read_examples, read_state, signature, write_state)
 
 
 class FileActionError(Exception):
@@ -55,10 +56,18 @@ def related_names(model, preview_extensions):
 
 def sidecars(model, preview_extensions):
     paths = [model.with_name(name) for name in sorted(related_names(model, preview_extensions))]
+    index = examples_path(model)
+    paths.append(index)
     existing = [p for p in paths if os.path.lexists(p)]
     if any(linked(p) or not p.is_file() for p in existing):
         raise FileActionError('A related file is a link or directory.', '関連ファイルにリンクまたはフォルダが含まれています。')
-    folder = examples_path(model)
+    if index in existing and model.is_file():
+        state = read_examples(model, signature(model))
+        if not state:
+            raise FileActionError('The examples index is invalid.', '作例の索引を確認してください。')
+        examples = [model.with_name(f'{model.stem}_{state["files"][row["key"]]}.webp') for row in state['images']]
+        existing.extend(dict.fromkeys(examples))
+    folder = legacy_examples_path(model)
     if not os.path.lexists(folder):
         return existing
     if linked(folder) or not folder.is_dir():
@@ -74,7 +83,7 @@ def shared_sidecars(model, companions, preview_extensions):
     if not companions:
         return False
     weights = {'.ckpt', '.safetensors', '.gguf', '.pt', '.pth', '.bin', '.sft'}
-    names = {p.name.casefold() for p in companions if p.parent.name != examples_path(model).name}
+    names = {p.name.casefold() for p in companions if p.parent.name != legacy_examples_path(model).name}
     for sibling in model.parent.iterdir():
         if sibling != model and sibling.suffix.lower() in weights:
             if names.intersection(n.casefold() for n in related_names(sibling, preview_extensions)):
@@ -133,7 +142,7 @@ def move(files, destination, roots, preview_extensions, gallery):
     if not valid_directory(destination, roots) or destination.samefile(model.parent):
         raise FileActionError('Choose another folder of the same model type.', '同じモデル種別の別フォルダを選んでください。', 400)
     target = destination / model.name
-    source_examples, target_examples = examples_path(model), examples_path(target)
+    source_examples, target_examples = legacy_examples_path(model), legacy_examples_path(target)
     next_gallery = gallery.parent / identity(target)
     if (os.path.lexists(target) or os.path.lexists(target_examples) or sidecars(target, preview_extensions)
             or shared_sidecars(target, files[1:], preview_extensions) or os.path.lexists(next_gallery)):
@@ -210,7 +219,7 @@ def recycle(files):
             send2trash(paths)
         if any(os.path.lexists(path) for path in paths):
             raise OSError('Recycle operation incomplete')
-        folder = examples_path(files[0])
+        folder = legacy_examples_path(files[0])
         if any(path.parent == folder for path in files[1:]):
             remove_empty_folder(folder)
     except (OSError, ImportError, subprocess.SubprocessError) as exc:

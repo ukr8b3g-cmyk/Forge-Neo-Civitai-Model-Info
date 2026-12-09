@@ -9,7 +9,7 @@ import httpx
 from PIL import Image
 
 from . import civitai
-from .storage import asset, atomic_write
+from .storage import image_exists, put_example
 
 
 HUB = 'https://huggingface.co'
@@ -110,14 +110,13 @@ def fetch(client, ref, folder, old, limit, quality):
         if key in seen:
             continue
         seen.add(key)
-        file = asset(folder,key)
-        if not file.is_file():
+        if not image_exists(folder,key):
             try:
                 content = civitai.fetch_image(client,url,quality,allowed_host)
             except (httpx.HTTPError, civitai.GalleryError, ValueError, OSError, Image.DecompressionBombError):
                 skipped += 1
                 continue
-            atomic_write(file,content)
+            put_example(folder,key,content)
         rows.append(previous.get(key) or {'key':key,'meta':{}})
         if len(rows) >= limit:
             break

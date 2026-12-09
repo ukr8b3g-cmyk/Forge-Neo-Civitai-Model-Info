@@ -9,8 +9,8 @@ import httpx
 from PIL import Image
 
 from . import civitai, file_actions, huggingface
-from .storage import (GALLERY_LOCKS, asset, cover_path, examples_path, gallery_lock_index, image_exists,
-                      matches_model, read_examples, signature, write_examples)
+from .storage import (GALLERY_LOCKS, cover_path, gallery_lock_index, image_exists, legacy_examples_path,
+                      matches_model, prepare_examples, put_example, signature, write_examples)
 
 # These sidecar names and still-image formats are read by the hosts' native model cards.
 PREVIEW_EXTENSIONS = ('.webp', '.png', '.jpg', '.jpeg', '.gif')
@@ -122,11 +122,7 @@ def save_examples(target, remote, previews, cover_url, cover_data, sha, valid_ta
     if not valid_target():
         return False
     stamp = signature(target)
-    folder = examples_path(target)
-    folder.mkdir(exist_ok=True)
-    if file_actions.linked(folder):
-        return False
-    old = read_examples(target, stamp)
+    folder, old = prepare_examples(target, legacy_examples_path(target), stamp)
     if old and not old.get('downloadedExamples'):
         return True
     rows = {}
@@ -141,7 +137,7 @@ def save_examples(target, remote, previews, cover_url, cover_data, sha, valid_ta
                 data = cover_data if url == cover_url and cover_data is not None else fetch_preview(url, 1280)
                 if not valid_target():
                     return False
-                create_file(asset(folder, key), data)
+                put_example(folder, key, data)
             except (OSError, ValueError, httpx.HTTPError, civitai.GalleryError, Image.DecompressionBombError):
                 skipped += 1
                 continue

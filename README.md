@@ -44,7 +44,7 @@ Civitai versions marked **Early Access** show the scheduled end time and time re
 
 The browser saves the weights and a matching `.metadata.json` file in the destination folder. The JSON includes the selected version, trigger words, SHA-256 hash, and any generation data published with the cover example. The cover is saved as `.preview.webp` when available. When the browser receives a gallery for the selected version, it also saves example images up to the configured example limit. Existing covers and metadata are preserved.
 
-To use the model in another installation, copy the weights, the matching `.preview.webp` and `.metadata.json` files, and the `<model filename>.examples/` folder together. Each example is a WebP image at quality 80. The folder also holds `gallery.json`, which associates the images with their generation data. The WebP files can be opened directly, and this extension reads the examples and prompts from the copied folder.
+To use the model in another installation, copy the weights, the matching `.preview.webp` and `.metadata.json` files, the numbered examples such as `model_0.webp`, and the matching `<model filename>.examples.json` index. The standard Forge model card uses the cover. This extension uses the index to associate the WebP examples with their generation data.
 
 The image above shows **Generation data** and **Model information** expanded. Both start collapsed. Select an example to see the prompt and settings shared with that image. Use **Copy all** to copy the prompt and available generation settings in Forge/A1111 infotext format. The prompt, negative prompt, trigger words, and individual values such as the seed can also be copied separately. **Send to txt2img** and **Send to img2img** fill the prompt fields. Click the main image to fit it to the window and use the arrows to browse examples.
 
@@ -56,7 +56,7 @@ Open **Downloads → Civitai account** from Forge on the same PC. Each entry inc
 
 In **txt2img** or **img2img**, open the **Model info** icon on a checkpoint, LoRA, or textual inversion card. **Refresh examples** fetches examples for the linked model. You can also enter its Civitai or Hugging Face URL, drop your own images into the panel, or select an example as the cover.
 
-Refreshing examples, adding an image, or selecting a cover copies any examples from the older installation-specific gallery into the model’s `.examples` folder. These actions require write access to the model folder.
+Refreshing examples, adding an image, or selecting a cover copies examples from older galleries into numbered WebP files beside the model. These actions require write access to the model folder.
 
 ![Local Moss-QT model with its filename, folder, cover, and example strip](docs/images/local-gallery.webp)
 
@@ -110,7 +110,7 @@ For a whole folder, open **Model Browser → Options → Bulk fetch**, choose th
 
 保存先にはモデル本体と同じ名前の `.metadata.json` が作成されます。選んだバージョン、トリガーワード、SHA-256、表紙の作例に公開されている生成データが入ります。表紙がある場合は `.preview.webp` も保存します。選んだバージョンの作例一覧を取得できた場合は、設定した枚数まで保存します。既存の表紙やメタデータは保持されます。
 
-別の環境で使うときは、モデル本体と、対応する `.preview.webp`、`.metadata.json`、`<モデルのファイル名>.examples/` フォルダーをまとめてコピーします。作例はWebP品質80の画像として直接開けます。この拡張の「モデル詳細」では、同じフォルダーの `gallery.json` を使って各画像のプロンプトなども表示します。
+別の環境で使うときは、モデル本体と、対応する `.preview.webp`、`.metadata.json`、`model_0.webp` のような連番の作例画像、`<モデルのファイル名>.examples.json` をまとめてコピーします。標準のモデルカードでは表紙を、この拡張の「モデル詳細」では作例画像と各画像の生成データを表示します。
 
 「生成データ」と「モデル情報」は初期状態では閉じています。見たい作例を選んで「生成データ」を開くと、その画像に記録されたプロンプトや設定を確認できます。「すべてコピー」では、プロンプトと取得できた生成設定をForge／A1111の形式でコピーできます。プロンプト、ネガティブプロンプト、トリガーワード、シードなどは個別にもコピーできます。「txt2imgへ送る」「img2imgへ送る」でプロンプト欄に転送できます。メイン画像をクリックすると画面内に収まる大きさで拡大され、矢印で次の作例に進めます。
 
@@ -122,7 +122,7 @@ Forgeを動かしているPCで **ダウンロード履歴 → Civitaiアカウ�
 
 **txt2img** または **img2img** で、チェックポイント、LoRA、Textual Inversionのカードにある「モデル詳細」アイコンを開きます。「作例を更新」で配布元の作例を取得できます。Civitai・Hugging FaceのURLを指定する、手元の画像をドロップして追加する、作例から表紙を選ぶ、といった操作もできます。
 
-旧版で保存した作例は、「作例を更新」、画像の追加、表紙の選択を行ったときにモデルの `.examples` フォルダーへコピーされます。これらの操作にはモデルフォルダーへの書き込み権限が必要です。
+旧版で保存した作例は、「作例を更新」、画像の追加、表紙の選択を行ったときにモデルと同じフォルダーへ連番WebPとしてコピーされます。これらの操作にはモデルフォルダーへの書き込み権限が必要です。
 
 ![ローカルモデルの表紙、保存先、作例一覧](docs/images/local-gallery.webp)
 
