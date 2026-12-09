@@ -125,13 +125,19 @@ def save_examples(target, remote, previews, cover_url, cover_data, sha, valid_ta
     folder, old = prepare_examples(target, legacy_examples_path(target), stamp)
     if old and not old.get('downloadedExamples'):
         return True
-    rows = {}
+    rows, aliases = {}, {}
     skipped = 0
     for preview in previews:
         url = preview.get('url')
         if not url:
             continue
-        key = hashlib.sha256(url.encode()).hexdigest()
+        keys = (civitai.example_identity(preview)[1] if remote.get('provider') == 'civitai'
+                else (hashlib.sha256(url.encode()).hexdigest(),))
+        known = next((aliases[key] for key in keys if key in aliases), None)
+        if known is not None:
+            aliases.update(dict.fromkeys(keys, known))
+            continue
+        key = civitai.example_key(folder, keys, old.get('cover'))
         if not image_exists(folder, key):
             try:
                 data = cover_data if url == cover_url and cover_data is not None else fetch_preview(url, 1280)
@@ -145,12 +151,14 @@ def save_examples(target, remote, previews, cover_url, cover_data, sha, valid_ta
                 skipped += 1
                 continue
         rows[key] = {'key': key, 'example': preview.get('example') or {}}
+        aliases.update(dict.fromkeys(keys, key))
     if rows and valid_target():
         images = {**rows, **{row['key']: row for row in old.get('images', []) if row['key'] not in rows}}
         state = dict(old, signature=stamp, sha256=sha, remote=remote, images=list(images.values()),
                      downloadedExamples=True, skipped=skipped, remoteCount=len(rows), fetchLimit=len(previews))
         if cover_data is not None and cover_url:
             key = hashlib.sha256(cover_url.encode()).hexdigest()
+            key = aliases.get(key, key)
             if key in images:
                 state.update(cover=key, cover_stamp=signature(cover_path(target)))
         write_examples(target, folder, state)

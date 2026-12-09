@@ -137,7 +137,8 @@ def _civ_model(data, site='com'):
         media = _civ_images(version.get('images'))
         images = list(media) if version.get('_detailLoaded') else [next(media, {})]
         cover = images[0] if images else {}
-        previews = [{'url': image['url'], 'example': civitai.example_recipe(image)} for image in images] if version.get('_detailLoaded') else []
+        previews = [{'url': image['url'], 'id': image.get('id'), 'example': civitai.example_recipe(image)}
+                    for image in images] if version.get('_detailLoaded') else []
         stats = version.get('stats') or {}
         settings = version.get('settings') or version.get('usageTips') or {}
         words = version.get('trainedWords')

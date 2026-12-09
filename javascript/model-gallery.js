@@ -186,6 +186,9 @@
         api("detail", ref).then(data => {
             current.data = data;
             current.index = Math.max(0, data.images.findIndex(row => row.key === data.cover));
+            const summary = summaries.get(id(ref));
+            if (active === current && (data.images.length !== (summary?.count || 0) ||
+                Boolean(data.cover) !== Boolean(summary?.cover))) publish(ref,data);
             render(current);
         }).catch(err => {current.message = err.message; render(current);});
     }
@@ -423,7 +426,8 @@
         const hf = r.provider === "hf";
         const sourceName = {hf:"Hugging Face",archive:"CivArchive",openmodeldb:"OpenModelDB"}[r.provider] || "Civitai";
         if ((hf && r.hf) || ((!r.provider || r.provider==="civitai") && r.modelId && r.id)) {
-            const url = hf ? "https://huggingface.co/"+r.hf.repo+(r.hf.revision ? "/tree/"+encodeURIComponent(r.hf.revision) : "") : "https://civitai.com/models/"+r.modelId+"?modelVersionId="+r.id;
+            const host = /^https:\/\/(?:www\.)?civitai\.red(?:\/|$)/i.test(r.url || "") ? "civitai.red" : "civitai.com";
+            const url = hf ? "https://huggingface.co/"+r.hf.repo+(r.hf.revision ? "/tree/"+encodeURIComponent(r.hf.revision) : "") : "https://"+host+"/models/"+r.modelId+"?modelVersionId="+r.id;
             head.append(c.controls.sourceLink(url,sourceName));
         } else if (["archive","openmodeldb"].includes(r.provider) && /^https:\/\//i.test(r.url)) {
             head.append(c.controls.sourceLink(r.url,sourceName));

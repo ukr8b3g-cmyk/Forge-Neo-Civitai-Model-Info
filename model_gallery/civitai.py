@@ -151,9 +151,9 @@ def version_id(value):
     if not value:
         return None
     if not value.isascii() or not value.isdigit():
-        url = urlsplit(value)
-        if url.scheme != 'https' or url.hostname not in {'civitai.com', 'www.civitai.com', 'civitai.green', 'civitai.red'}:
+        if not site_from_url(value):
             raise GalleryError('CivitaiのバージョンURLまたはバージョンIDを入力してください。')
+        url = urlsplit(value)
         if re.fullmatch(r'/api/v1/model-versions/\d+/?', url.path):
             value = url.path.rstrip('/').split('/')[-1]
         elif re.fullmatch(r'/models/\d+(?:/[^/]*)?/?', url.path):
@@ -161,6 +161,21 @@ def version_id(value):
     if not re.fullmatch('[1-9][0-9]{0,17}', value):
         raise GalleryError('URLにバージョンIDがありません。Civitaiで対象バージョンを選んでください。')
     return int(value)
+
+
+def site_from_url(value):
+    if not isinstance(value, str):
+        return None
+    try:
+        url = urlsplit(value.strip())
+    except ValueError:
+        return None
+    if url.scheme == 'https':
+        if url.hostname in ('civitai.red', 'www.civitai.red'):
+            return 'red'
+        if url.hostname in ('civitai.com', 'www.civitai.com', 'civitai.green'):
+            return 'com'
+    return None
 
 
 API = 'https://civitai.com/api/v1/'
@@ -223,22 +238,37 @@ def fetch_image_bytes(client, url, allowed_host):
     raise GalleryError('画像の取得先を確認できませんでした。')
 
 
-def collect(client, version, token, folder, old, limit, quality):
-    rows, seen = [], set()
+def example_identity(entry):
+    url = entry['url']
+    image_id = entry.get('id')
+    if not image_id:
+        match = re.search(r'/(\d+)\.[a-zA-Z0-9]+$', urlsplit(url).path)
+        image_id = int(match[1]) if match else None
+    url_key = hashlib.sha256(url.encode()).hexdigest()
+    keys = (hashlib.sha256(str(image_id).encode()).hexdigest(), url_key) if image_id else (url_key,)
+    return image_id, keys
+
+
+def example_key(folder, keys, cover=None):
+    if cover in keys and image_exists(folder, cover):
+        return cover
+    return next((key for key in keys if image_exists(folder, key)), keys[0])
+
+
+def collect(client, version, token, folder, old, limit, quality, *, site='com', cover=None, matched=None):
+    rows = []
+    seen = matched if matched is not None else set()
     skipped = 0
     previous = {row['key']: row for row in old}
     for entry in version.get('images') or []:
         url = entry.get('url')
         if not url or entry.get('type', 'image') != 'image':
             continue
-        image_id = entry.get('id')
-        if not image_id:
-            match = re.search(r'/(\d+)\.[a-zA-Z0-9]+$', urlsplit(url).path)
-            image_id = int(match[1]) if match else None
-        key = hashlib.sha256(str(image_id or url).encode()).hexdigest()
-        if key in seen:
+        image_id, keys = example_identity(entry)
+        if seen.intersection(keys):
+            seen.update(keys)
             continue
-        seen.add(key)
+        key = example_key(folder, keys, cover)
         if not image_exists(folder, key):
             try:
                 data = fetch_image(client, url, quality)
@@ -246,15 +276,19 @@ def collect(client, version, token, folder, old, limit, quality):
                 skipped += 1
                 continue
             put_example(folder, key, data)
+        seen.update(keys)
         meta = entry.get('meta') or previous.get(key, {}).get('meta') or {}
         if not meta and isinstance(image_id, int):
             try:
-                items = request_json(client, 'images', token, imageId=image_id, withMeta='true', limit=1).get('items', [])
+                items = request_json(client, 'images', token, site=site, imageId=image_id, withMeta='true', limit=1).get('items', [])
                 meta = next((i.get('meta') for i in items if i.get('id') == image_id), {}) or {}
             except (GalleryError, httpx.HTTPError):
                 pass  # The image is still useful when generation data is unavailable.
-        rows.append({'key': key, 'meta': meta if isinstance(meta, dict) else {},
-                     'width': entry.get('width'), 'height': entry.get('height')})
+        row = {'key': key, 'meta': meta if isinstance(meta, dict) else {},
+               'width': entry.get('width'), 'height': entry.get('height')}
+        if not row['meta'] and previous.get(key, {}).get('example'):
+            row['example'] = previous[key]['example']
+        rows.append(row)
         if len(rows) >= limit:
             break
     if skipped and not rows:

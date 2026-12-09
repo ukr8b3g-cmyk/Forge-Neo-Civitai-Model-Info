@@ -175,8 +175,10 @@ def model_sha256(page, item, model):
     return hashes.sha256(str(model), 'forge-model-gallery/' + identity(model))
 
 
-def fetch_civitai(card, page, item, model, folder, old, limit, quality):
-    chosen = civitai.version_id(card.version) or old.get('remote', {}).get('id')
+def fetch_civitai(card, page, item, model, folder, old, limit, quality, *, matched=None):
+    saved = old.get('remote') or {}
+    chosen = civitai.version_id(card.version) or saved.get('id')
+    site = civitai.site_from_url(card.version) or civitai.site_from_url(saved.get('url')) or 'com'
     sha = old.get('sha256')
     if not chosen and not sha:
         sha = model_sha256(page, item, model)
@@ -185,19 +187,22 @@ def fetch_civitai(card, page, item, model, folder, old, limit, quality):
     endpoint = f'model-versions/{chosen}' if chosen else f'model-versions/by-hash/{sha}'
     key = token()
     with httpx.Client(timeout=httpx.Timeout(25.0, connect=10.0), headers={'User-Agent': 'Civitai-Model-Info'}) as client:
-        version = civitai.request_json(client, endpoint, key)
+        version = civitai.request_json(client, endpoint, key, site=site)
         if not isinstance(version.get('id'), int) or not isinstance(version.get('modelId'), int):
             raise civitai.GalleryError('Civitaiのバージョン情報が不完全です。', 502)
-        rows, skipped = civitai.collect(client, version, key, folder, old.get('images', []), limit, quality)
+        rows, skipped = civitai.collect(client, version, key, folder, old.get('images', []), limit, quality,
+                                       site=site, cover=old.get('cover'), matched=matched)
         model_info = version.get('model') or {}
         description = model_info.get('description')
-        same_version = str(version['id']) == str(old.get('remote', {}).get('id'))
+        same_version = str(version['id']) == str(saved.get('id'))
         if description is None:
             try:
-                description = civitai.request_json(client, 'models/' + str(version['modelId']), key).get('description')
+                description = civitai.request_json(client, 'models/' + str(version['modelId']), key, site=site).get('description')
             except (civitai.GalleryError, httpx.HTTPError):
-                description = old.get('remote', {}).get('modelDescription') if same_version else None
+                description = saved.get('modelDescription') if same_version else None
+    host = 'civitai.red' if site == 'red' else 'civitai.com'
     remote = {'provider': 'civitai', 'id': version['id'], 'modelId': version['modelId'], 'name': model_info.get('name'),
+              'url': f"https://{host}/models/{version['modelId']}?modelVersionId={version['id']}",
               'version': version.get('name'), 'base': version.get('baseModel'), 'triggers': version.get('trainedWords') or [],
               'description': civitai.plain_text(version.get('description')), 'modelDescription': civitai.plain_text(description)}
     return remote, rows, skipped, sha, same_version
@@ -207,11 +212,15 @@ def sync_card(card, page, item, model, folder):
     stamp = signature(model)
     legacy = folder
     folder, old = prepare_examples(model, legacy, stamp)
-    if not old.get('remote'):
+    saved = old.get('remote') or {}
+    if not saved or (saved.get('provider') == 'civitai' and not saved.get('url')):
         portable = browser_assets.read_info(model)
         remote = portable.get('remote') or {}
-        if remote.get('provider') in ('hf', 'civitai'):
+        if not saved and remote.get('provider') in ('hf', 'civitai'):
             old = dict(old, remote=remote, sha256=portable.get('sha256'))
+        elif (remote.get('provider') == 'civitai' and str(remote.get('id')) == str(saved.get('id'))
+              and civitai.site_from_url(remote.get('url'))):
+            old = dict(old, remote=dict(saved, url=remote['url']))
     limit = max(1, min(100, int(shared.opts.fmg_limit)))
     quality = civitai.WEBP_QUALITY
     saved = old.get('remote') or {}
@@ -227,18 +236,20 @@ def sync_card(card, page, item, model, folder):
             write_examples(model, folder, old)
             return dict(detail(page, item, model, legacy), coverAdded=True, examplesFetched=0)
     hf = huggingface.reference(card.version) if card.version.strip() else saved.get('hf')
+    matched = set()
     if hf:
         with httpx.Client(timeout=25, headers={'User-Agent':'Civitai-Model-Info'}) as client:
             remote, rows, skipped = huggingface.fetch(client,hf,folder,old.get('images',[]),limit,quality)
         sha = old.get('sha256')
         same_version = hf == saved.get('hf')
     else:
-        remote, rows, skipped, sha, same_version = fetch_civitai(card,page,item,model,folder,old,limit,quality)
+        remote, rows, skipped, sha, same_version = fetch_civitai(card,page,item,model,folder,old,limit,quality,
+                                                                 matched=matched)
     if signature(model) != stamp:
         raise civitai.GalleryError('取得中にモデルが変更されました。一覧を更新してください。', 409)
     remote_count = len(rows)
     if same_version and len(rows) < limit:
-        found = {r['key'] for r in rows}
+        found = matched | {r['key'] for r in rows}
         for row in old.get('images', []):
             if not row.get('local') and row['key'] not in found and asset(folder, row['key']).is_file():
                 rows.append(row)
@@ -253,10 +264,11 @@ def sync_card(card, page, item, model, folder):
         set_cover(page, item, model, folder, state, rows[0])
     write_examples(model, folder, state)
     # Retire only this gallery's previously indexed copies after the new index is durable.
-    keep = {r['key'] for r in rows}
+    keep = {asset(folder, r['key']) for r in rows}
     for row in old.get('images', []):
-        if row['key'] not in keep:
-            asset(folder, row['key']).unlink(missing_ok=True)
+        path = asset(folder, row['key'])
+        if path not in keep:
+            path.unlink(missing_ok=True)
     return dict(detail(page, item, model, legacy), coverAdded=cover_added, examplesFetched=remote_count)
 
 

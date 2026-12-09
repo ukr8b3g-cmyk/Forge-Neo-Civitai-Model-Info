@@ -6,12 +6,14 @@ import re
 import stat
 import tempfile
 import threading
-from functools import lru_cache
+from collections import OrderedDict
 from pathlib import Path
 
 GALLERY_LOCKS = [threading.Lock() for _ in range(32)]
 ASSET_KEY = re.compile('[0-9a-f]{64}')
 EXAMPLES_SUFFIX = '.examples'
+_MODEL_HASHES = OrderedDict()
+_MODEL_HASH_LOCK = threading.Lock()
 
 
 def identity(path):
@@ -86,24 +88,40 @@ def is_examples_folder(path):
 
 
 def model_hash(model):
+    return _model_digest(model, read=True)
+
+
+def _model_digest(model, *, read):
     info = model.stat()
-    return _model_hash(model, info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns)
-
-
-@lru_cache(maxsize=256)
-def _model_hash(model, device, inode, size, mtime_ns, ctime_ns):
+    key = model, info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns
+    with _MODEL_HASH_LOCK:
+        cached = _MODEL_HASHES.get(key)
+        if cached is not None:
+            _MODEL_HASHES.move_to_end(key)
+            return cached
+    if not read:
+        return None
     digest = hashlib.sha256()
     with model.open('rb') as source:
         for chunk in iter(lambda: source.read(1024 * 1024), b''):
             digest.update(chunk)
-    return digest.hexdigest()
+    result = digest.hexdigest()
+    with _MODEL_HASH_LOCK:
+        _MODEL_HASHES[key] = result
+        _MODEL_HASHES.move_to_end(key)
+        if len(_MODEL_HASHES) > 256:
+            _MODEL_HASHES.popitem(last=False)
+    return result
 
 
-def matches_model(model, saved_stamp, stamp, sha):
+def matches_model(model, saved_stamp, stamp, sha, *, verify_hash=True):
     if saved_stamp == stamp:
         return True
-    return bool(isinstance(saved_stamp, list) and saved_stamp and saved_stamp[0] == stamp[0]
-                and isinstance(sha, str) and ASSET_KEY.fullmatch(sha.lower()) and model_hash(model) == sha.lower())
+    if not (isinstance(saved_stamp, list) and saved_stamp and saved_stamp[0] == stamp[0]
+            and isinstance(sha, str) and ASSET_KEY.fullmatch(sha.lower())):
+        return False
+    digest = model_hash(model) if verify_hash else _model_digest(model, read=False)
+    return digest == sha.lower()
 
 
 def atomic_write(path, data):
@@ -161,7 +179,7 @@ def _read_examples(model, stamp, folder=None, *, verify_hash=True):
         if not isinstance(state, dict):
             return folder, {}
         saved_stamp = state.get('signature')
-        if saved_stamp != stamp and (not verify_hash or not matches_model(model, saved_stamp, stamp, state.get('sha256'))):
+        if not matches_model(model, saved_stamp, stamp, state.get('sha256'), verify_hash=verify_hash):
             return folder, {}
         rows = state.get('images')
         if not isinstance(rows, list):

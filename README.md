@@ -1,6 +1,6 @@
 [日本語の説明へ](#japanese)
 
-# Civitai Model Info 0.9.4 for Forge Neo and reForge
+# Civitai Model Info 0.9.5 for Forge Neo and reForge
 
 ![Model Browser with LoRA and MOSS Image filters applied](docs/images/model-browser.webp)
 
@@ -70,7 +70,7 @@ For a whole folder, open **Model Browser → Options → Bulk fetch**, choose th
 
 ![モデルブラウザでLoRAとMOSS Imageを絞り込んだ一覧](docs/images/model-browser.webp)
 
-**Civitai Model Info** （0.9.4）は、Forge NeoとreForgeでモデルを探し、バージョンを選んでダウンロードし、作例のプロンプトを再利用できる拡張機能です。オンラインのモデルは上部の「モデルブラウザ」から、PCにあるモデルは各カードの「モデル詳細」から開きます。
+**Civitai Model Info** （0.9.5）は、Forge NeoとreForgeでモデルを探し、バージョンを選んでダウンロードし、作例のプロンプトを再利用できる拡張機能です。オンラインのモデルは上部の「モデルブラウザ」から、PCにあるモデルは各カードの「モデル詳細」から開きます。
 
 **Civitai APIキーの登録を強くおすすめします。** 公開モデルの検索はキーなしでも使えます。キーを登録すると、Civitaiアカウントのダウンロード履歴を表示でき、ログインが必要なモデルもアカウントの権限の範囲でダウンロードできます。
 
