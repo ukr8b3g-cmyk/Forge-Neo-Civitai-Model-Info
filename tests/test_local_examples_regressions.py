@@ -5,6 +5,7 @@ import runpy
 import sys
 import tempfile
 import unittest
+from collections import OrderedDict
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
@@ -135,17 +136,49 @@ class LocalExamplesTests(unittest.IsolatedAsyncioTestCase):
         card = {'page': 'lora', 'name': 'fixture'}
         async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url='http://localhost',
                                      headers={'X-Forge-Model-Gallery': '1'}) as client:
-            with patch.object(storage, 'model_hash', wraps=storage.model_hash) as checksums:
+            index = storage.examples_path(self.model)
+            original_index = index.read_bytes()
+            open_path = Path.open
+            weight_reads = []
+
+            def observe_open(path, *args, **kwargs):
+                if path == self.model:
+                    weight_reads.append(path)
+                return open_path(path, *args, **kwargs)
+
+            with patch.dict(os.environ, LOCALAPPDATA=str(self.root)), patch.object(Path, 'open', observe_open):
                 async def count():
                     response = await client.post('/forge-model-gallery/summaries', json=[card])
                     return response.json()[0]['count']
-                self.assertEqual(await count(), 0)
-                checksums.assert_not_called()
-                detail = await client.get('/forge-model-gallery/detail', params=card)
-                self.assertEqual(len(detail.json()['images']), 1)
-                self.assertEqual(await count(), 1)
-                checksums.assert_called_once()
-                self.model.write_bytes(b'replace')
-                os.utime(self.model, (20, 20))
-                self.assertEqual(await count(), 0)
-                checksums.assert_called_once()
+
+                proof_folder = self.root / 'Forge-Neo-Model-Gallery' / 'verified-models-v1'
+                with patch.object(storage, '_MODEL_HASHES', OrderedDict()):
+                    self.assertEqual(await count(), 0)
+                    self.assertFalse(proof_folder.exists())
+                    self.assertEqual(weight_reads, [])
+                    detail = await client.get('/forge-model-gallery/detail', params=card)
+                    self.assertEqual(len(detail.json()['images']), 1)
+                    self.assertEqual(await count(), 1)
+                    self.assertEqual(weight_reads, [self.model])
+                proofs = list(proof_folder.iterdir())
+                self.assertEqual(len(proofs), 1)
+                original_proof = proofs[0].read_bytes()
+                self.assertEqual(index.read_bytes(), original_index)
+                with patch.object(storage, '_MODEL_HASHES', OrderedDict()):
+                    self.assertEqual(await count(), 1)
+                    self.assertEqual(weight_reads, [self.model])
+                replacement = self.model.with_name('replacement.safetensors')
+                replacement.write_bytes(b'replace')  # Same size and mtime, different file and bytes.
+                os.utime(replacement, (10, 10))
+                replacement.replace(self.model)
+                with patch.object(storage, '_MODEL_HASHES', OrderedDict()):
+                    self.assertEqual(await count(), 0)
+                    self.assertEqual(weight_reads, [self.model])
+                    detail = await client.get('/forge-model-gallery/detail', params=card)
+                    self.assertEqual(detail.json()['images'], [])
+                    self.assertEqual(weight_reads, [self.model, self.model])
+                self.assertEqual(index.read_bytes(), original_index)
+                self.assertEqual(proofs[0].read_bytes(), original_proof)
+                with patch.object(storage, '_MODEL_HASHES', OrderedDict()):
+                    self.assertEqual(await count(), 0)
+                    self.assertEqual(weight_reads, [self.model, self.model])

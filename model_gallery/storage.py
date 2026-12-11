@@ -91,9 +91,13 @@ def model_hash(model):
     return _model_digest(model, read=True)
 
 
-def _model_digest(model, *, read):
-    info = model.stat()
-    key = model, info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns
+def _file_key(info):
+    return info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns
+
+
+def _model_digest(model, *, read, key=None):
+    if key is None:
+        key = (model, *_file_key(model.stat()))
     with _MODEL_HASH_LOCK:
         cached = _MODEL_HASHES.get(key)
         if cached is not None:
@@ -103,8 +107,16 @@ def _model_digest(model, *, read):
         return None
     digest = hashlib.sha256()
     with model.open('rb') as source:
+        opened = _file_key(os.fstat(source.fileno()))
+        # Path.stat and fstat can report different ctime on Windows.
+        if opened[:-1] != key[1:-1]:
+            raise OSError('The model changed before hashing')
         for chunk in iter(lambda: source.read(1024 * 1024), b''):
             digest.update(chunk)
+        if _file_key(os.fstat(source.fileno())) != opened:
+            raise OSError('The model changed while hashing')
+    if _file_key(model.stat()) != key[1:]:
+        raise OSError('The model changed while hashing')
     result = digest.hexdigest()
     with _MODEL_HASH_LOCK:
         _MODEL_HASHES[key] = result
@@ -114,14 +126,53 @@ def _model_digest(model, *, read):
     return result
 
 
-def matches_model(model, saved_stamp, stamp, sha, *, verify_hash=True):
+def _verified_gallery_digest(model, stamp, sha, *, verify_hash):
+    key = (model, *_file_key(model.stat()))
+    if list(key[3:5]) != stamp:
+        return None
+    digest = _model_digest(model, read=False, key=key)
+    if digest is not None and not verify_hash:
+        return digest
+
+    # This bounded, local cache is separate from the shared portable index.
+    # Slot collisions only cause misses: the complete fingerprint is checked.
+    ident = identity(model)
+    home = Path(os.environ.get('LOCALAPPDATA') or Path.home() / '.cache')
+    slot = home / 'Forge-Neo-Model-Gallery' / 'verified-models-v1' / ident[:3]
+    fingerprint = hashlib.sha256(repr((ident, key[1:])).encode('ascii')).digest()
+    try:
+        with slot.open('rb') as cached:
+            record = cached.read(65)
+        if len(record) == 64 and record[:32] == fingerprint:
+            return record[32:].hex()
+    except OSError:
+        pass
+
+    if not verify_hash:
+        return None
+    if digest is None:
+        digest = _model_digest(model, read=True, key=key)
+    if digest != sha or _file_key(model.stat()) != key[1:]:
+        return None
+    try:
+        atomic_write(slot, fingerprint + bytes.fromhex(digest))
+    except OSError:
+        # Details still work on a profile with an unwritable cache.
+        pass
+    return digest
+
+
+def matches_model(model, saved_stamp, stamp, sha, *, verify_hash=True, gallery_proof=False):
     if saved_stamp == stamp:
         return True
     if not (isinstance(saved_stamp, list) and saved_stamp and saved_stamp[0] == stamp[0]
             and isinstance(sha, str) and ASSET_KEY.fullmatch(sha.lower())):
         return False
+    sha = sha.lower()
+    if gallery_proof:
+        return _verified_gallery_digest(model, stamp, sha, verify_hash=verify_hash) == sha
     digest = model_hash(model) if verify_hash else _model_digest(model, read=False)
-    return digest == sha.lower()
+    return digest == sha
 
 
 def atomic_write(path, data):
@@ -179,7 +230,8 @@ def _read_examples(model, stamp, folder=None, *, verify_hash=True):
         if not isinstance(state, dict):
             return folder, {}
         saved_stamp = state.get('signature')
-        if not matches_model(model, saved_stamp, stamp, state.get('sha256'), verify_hash=verify_hash):
+        if not matches_model(model, saved_stamp, stamp, state.get('sha256'),
+                             verify_hash=verify_hash, gallery_proof=True):
             return folder, {}
         rows = state.get('images')
         if not isinstance(rows, list):
